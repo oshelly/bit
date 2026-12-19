@@ -76,6 +76,23 @@ class ArchitectureTest {
                             "com.platform.core.repository.."
                     );
 
+    private static final ArchRule DOMAIN_AND_SERVICE_MUST_NOT_DEPEND_ON_RAW_RUNTIME_EXCEPTION =
+            noClasses().that().resideInAnyPackage(
+                            "com.platform.core.domain..",
+                            "com.platform.core.service.."
+                    )
+                    .and().doNotHaveFullyQualifiedName("com.platform.core.domain.exception.PlatformException")
+                    .should().dependOnClassesThat()
+                    .haveFullyQualifiedName("java.lang.RuntimeException");
+
+    private static final ArchRule DOMAIN_AND_SERVICE_MUST_NOT_DEPEND_ON_ILLEGAL_ARGUMENT_EXCEPTION =
+            noClasses().that().resideInAnyPackage(
+                            "com.platform.core.domain..",
+                            "com.platform.core.service.."
+                    )
+                    .should().dependOnClassesThat()
+                    .haveFullyQualifiedName("java.lang.IllegalArgumentException");
+
     @Test
     void domainMustNotDependOnOtherLayersOrFrameworks() {
         DOMAIN_MUST_NOT_DEPEND_ON_OTHER_LAYERS_OR_FRAMEWORKS.check(CORE_CLASSES);
@@ -109,5 +126,15 @@ class ArchitectureTest {
     @Test
     void messagingMustNotDependOnApiOrRepository() {
         MESSAGING_MUST_NOT_DEPEND_ON_API_OR_REPOSITORY.check(CORE_CLASSES);
+    }
+
+    @Test
+    void domainAndServiceMustNotDependOnRawRuntimeException() {
+        DOMAIN_AND_SERVICE_MUST_NOT_DEPEND_ON_RAW_RUNTIME_EXCEPTION.check(CORE_CLASSES);
+    }
+
+    @Test
+    void domainAndServiceMustNotDependOnIllegalArgumentException() {
+        DOMAIN_AND_SERVICE_MUST_NOT_DEPEND_ON_ILLEGAL_ARGUMENT_EXCEPTION.check(CORE_CLASSES);
     }
 }

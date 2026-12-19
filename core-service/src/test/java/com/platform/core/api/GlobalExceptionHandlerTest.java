@@ -1,5 +1,10 @@
 package com.platform.core.api;
 
+import com.platform.core.domain.exception.BusinessRuleException;
+import com.platform.core.domain.exception.ConflictException;
+import com.platform.core.domain.exception.ErrorCode;
+import com.platform.core.domain.exception.ExternalDependencyException;
+import com.platform.core.domain.exception.ResourceNotFoundException;
 import com.platform.observability.LogContext;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.Valid;
@@ -48,6 +53,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.tid").value("test-tid"));
     }
 
@@ -58,6 +64,7 @@ class GlobalExceptionHandlerTest {
                         .content("{\"value\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.tid").value("test-tid"));
     }
 
@@ -65,10 +72,45 @@ class GlobalExceptionHandlerTest {
     void mapsOptimisticLockAndIntegrityFailuresToConflictProblems() throws Exception {
         mockMvc.perform(get("/test/errors/optimistic-lock"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.status").value(409));
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.errorCode").value("CONFLICT"));
         mockMvc.perform(get("/test/errors/data-integrity"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.status").value(409));
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.errorCode").value("CONFLICT"));
+    }
+
+    @Test
+    void mapsPlatformExceptionFamiliesToSafeProblemsWithErrorCodesAndTid() throws Exception {
+        mockMvc.perform(get("/test/errors/business-rule"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.status").value(422))
+                .andExpect(jsonPath("$.errorCode").value("BUSINESS_RULE_VIOLATION"))
+                .andExpect(jsonPath("$.detail").value(ErrorCode.BUSINESS_RULE_VIOLATION.safeMessage()))
+                .andExpect(jsonPath("$.tid").value("test-tid"));
+
+        mockMvc.perform(get("/test/errors/not-found"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_NOT_FOUND"));
+
+        mockMvc.perform(get("/test/errors/platform-conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.errorCode").value("CONFLICT"));
+
+        mockMvc.perform(get("/test/errors/external-failure"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.errorCode").value("EXTERNAL_DEPENDENCY_FAILURE"))
+                .andExpect(jsonPath("$.detail").value(
+                        ErrorCode.EXTERNAL_DEPENDENCY_FAILURE.safeMessage()
+                ));
+
+        mockMvc.perform(get("/test/errors/external-unavailable"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.errorCode").value("EXTERNAL_DEPENDENCY_UNAVAILABLE"));
     }
 
     @Test
@@ -76,6 +118,7 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/errors/unexpected"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.errorCode").value("INTERNAL_ERROR"))
                 .andExpect(jsonPath("$.detail").value("An unexpected error occurred."));
     }
 
@@ -86,6 +129,33 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/illegal-argument")
         void illegalArgument() {
             throw new IllegalArgumentException("Invalid input");
+        }
+
+        @GetMapping("/business-rule")
+        void businessRule() {
+            throw new BusinessRuleException();
+        }
+
+        @GetMapping("/not-found")
+        void notFound() {
+            throw new ResourceNotFoundException();
+        }
+
+        @GetMapping("/platform-conflict")
+        void platformConflict() {
+            throw new ConflictException();
+        }
+
+        @GetMapping("/external-failure")
+        void externalFailure() {
+            throw new ExternalDependencyException(
+                    new IllegalStateException("Sensitive dependency failure details")
+            );
+        }
+
+        @GetMapping("/external-unavailable")
+        void externalUnavailable() {
+            throw ExternalDependencyException.unavailable();
         }
 
         @PostMapping("/validation")
