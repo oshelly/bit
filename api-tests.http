@@ -1,0 +1,30 @@
+### Health & Probes Check
+GET http://localhost:8080/actuator/health
+Accept: application/json
+
+> {%
+    client.test("Service is UP", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "UP", "Expected status UP");
+    });
+%}
+
+### Prometheus Metrics Check
+GET http://localhost:8080/actuator/prometheus
+Accept: text/plain
+
+> {%
+    client.test("Prometheus endpoint exposed", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+    });
+%}
+
+### Swagger OpenAPI Spec Check
+GET http://localhost:8080/v3/api-docs
+Accept: application/json
+
+> {%
+    client.test("OpenAPI docs available", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+    });
+%}

@@ -1,0 +1,113 @@
+package com.platform.core;
+
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.ArchRule;
+import org.junit.jupiter.api.Test;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+class ArchitectureTest {
+
+    private static final JavaClasses CORE_CLASSES = new ClassFileImporter()
+            .withImportOption(new ImportOption.DoNotIncludeTests())
+            .importPackages("com.platform.core");
+
+    private static final ArchRule DOMAIN_MUST_NOT_DEPEND_ON_OTHER_LAYERS_OR_FRAMEWORKS =
+            noClasses().that().resideInAPackage("com.platform.core.domain..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.platform.core.api..",
+                            "com.platform.core.service..",
+                            "com.platform.core.repository..",
+                            "com.platform.core.messaging..",
+                            "com.platform.core.config..",
+                            "org.springframework..",
+                            "jakarta.persistence.."
+                    );
+
+    private static final ArchRule SERVICE_MUST_NOT_DEPEND_ON_OUTER_LAYERS =
+            noClasses().that().resideInAPackage("com.platform.core.service..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.platform.core.api..",
+                            "com.platform.core.repository..",
+                            "com.platform.core.messaging..",
+                            "com.platform.core.config.."
+                    );
+
+    private static final ArchRule REPOSITORY_MUST_NOT_DEPEND_ON_OUTER_LAYERS =
+            noClasses().that().resideInAPackage("com.platform.core.repository..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.platform.core.api..",
+                            "com.platform.core.service..",
+                            "com.platform.core.messaging..",
+                            "com.platform.core.config.."
+                    );
+
+    private static final ArchRule API_MUST_NOT_BE_ACCESSED_BY_OTHER_LAYERS =
+            noClasses().that().resideInAnyPackage(
+                            "com.platform.core.service..",
+                            "com.platform.core.domain..",
+                            "com.platform.core.repository..",
+                            "com.platform.core.messaging.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage("com.platform.core.api..");
+
+    private static final ArchRule API_MUST_NOT_DEPEND_ON_REPOSITORY_OR_MESSAGING =
+            noClasses().that().resideInAPackage("com.platform.core.api..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.platform.core.repository..",
+                            "com.platform.core.messaging.."
+                    );
+
+    private static final ArchRule MESSAGING_MUST_NOT_BE_ACCESSED_BY_OUTER_LAYERS =
+            noClasses().that().resideInAnyPackage(
+                            "com.platform.core.api..",
+                            "com.platform.core.service..",
+                            "com.platform.core.domain..",
+                            "com.platform.core.repository.."
+                    )
+                    .should().dependOnClassesThat().resideInAPackage("com.platform.core.messaging..");
+
+    private static final ArchRule MESSAGING_MUST_NOT_DEPEND_ON_API_OR_REPOSITORY =
+            noClasses().that().resideInAPackage("com.platform.core.messaging..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.platform.core.api..",
+                            "com.platform.core.repository.."
+                    );
+
+    @Test
+    void domainMustNotDependOnOtherLayersOrFrameworks() {
+        DOMAIN_MUST_NOT_DEPEND_ON_OTHER_LAYERS_OR_FRAMEWORKS.check(CORE_CLASSES);
+    }
+
+    @Test
+    void serviceMustNotDependOnOuterLayers() {
+        SERVICE_MUST_NOT_DEPEND_ON_OUTER_LAYERS.check(CORE_CLASSES);
+    }
+
+    @Test
+    void repositoryMustNotDependOnOuterLayers() {
+        REPOSITORY_MUST_NOT_DEPEND_ON_OUTER_LAYERS.check(CORE_CLASSES);
+    }
+
+    @Test
+    void apiMustNotBeAccessedByOtherLayers() {
+        API_MUST_NOT_BE_ACCESSED_BY_OTHER_LAYERS.check(CORE_CLASSES);
+    }
+
+    @Test
+    void apiMustNotDependOnRepositoryOrMessaging() {
+        API_MUST_NOT_DEPEND_ON_REPOSITORY_OR_MESSAGING.check(CORE_CLASSES);
+    }
+
+    @Test
+    void messagingMustNotBeAccessedByOuterLayers() {
+        MESSAGING_MUST_NOT_BE_ACCESSED_BY_OUTER_LAYERS.check(CORE_CLASSES);
+    }
+
+    @Test
+    void messagingMustNotDependOnApiOrRepository() {
+        MESSAGING_MUST_NOT_DEPEND_ON_API_OR_REPOSITORY.check(CORE_CLASSES);
+    }
+}
