@@ -8,5 +8,6 @@ Before planning, designing, or modifying any file in this repository, read and s
 5. **Observability & MDC Standards:** `.claude/skills/observability-mdc/SKILL.md`
 6. **Micrometer & Prometheus Metrics:** `.claude/skills/metrics-micrometer/SKILL.md`
 7. **Exception Hierarchy:** `.claude/skills/exception-hierarchy/SKILL.md`
+8. **Architecture Map Sync (Blueprint before code, update after green):** `.claude/skills/architecture-map-sync/SKILL.md`
 
 Never skip the Plan-Only approval gate (`Status: PLAN ONLY`) or TDD Red-before-Green phases. All code, comments, SQL, configuration, and documentation must be written in clean English only.

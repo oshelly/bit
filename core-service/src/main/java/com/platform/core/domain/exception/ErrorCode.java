@@ -3,9 +3,13 @@ package com.platform.core.domain.exception;
 public enum ErrorCode {
     INVALID_REQUEST("Request contains invalid values."),
     VALIDATION_FAILED("Request validation failed."),
+    IDEMPOTENCY_KEY_REQUIRED("Idempotency-Key header is required."),
     BUSINESS_RULE_VIOLATION("The request violates a business rule."),
+    INSUFFICIENT_FUNDS("Insufficient funds for this operation."),
+    DAILY_LIMIT_EXCEEDED("Daily transfer limit exceeded."),
     RESOURCE_NOT_FOUND("The requested resource was not found."),
     CONFLICT("The request conflicts with the current state."),
+    IDEMPOTENCY_KEY_REUSED("Idempotency-Key was already used with a different request."),
     EXTERNAL_DEPENDENCY_FAILURE("A required external service failed to process the request."),
     EXTERNAL_DEPENDENCY_UNAVAILABLE("A required external service is temporarily unavailable."),
     INTERNAL_ERROR("An unexpected error occurred.");

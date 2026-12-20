@@ -18,18 +18,25 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: ${REDIS_COMMAND_TIMEOUT:20ms}
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: core-service
       enable-auto-commit: false
+      auto-offset-reset: earliest
       properties:
         group.protocol: consumer
     listener:
       ack-mode: manual_immediate
     producer:
+      acks: all
       properties:
         interceptor.classes: com.platform.observability.KafkaContextInterceptor
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
 
 springdoc:
   swagger-ui:
@@ -54,6 +61,14 @@ management:
 resilience4j:
   circuitbreaker:
     instances:
+      redis-limit:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 5s
+        permitted-number-of-calls-in-half-open-state: 3
       default:
         register-health-indicator: true
         sliding-window-type: COUNT_BASED
@@ -66,3 +81,11 @@ resilience4j:
       default:
         max-attempts: 3
         wait-duration: 500ms
+
+platform:
+  outbox:
+    sweeper:
+      enabled: true
+  settlement:
+    consumer:
+      enabled: true

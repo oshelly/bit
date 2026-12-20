@@ -1,0 +1,103 @@
+package com.platform.core.api;
+
+import com.platform.core.domain.exception.BusinessRuleException;
+import com.platform.core.domain.exception.ConflictException;
+import com.platform.core.domain.exception.ErrorCode;
+import com.platform.core.domain.exception.InvalidRequestException;
+import com.platform.observability.LogContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = ErrorCodeMappingTest.CodeController.class)
+@Import({GlobalExceptionHandler.class, ErrorCodeMappingTest.CodeController.class})
+class ErrorCodeMappingTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void init() {
+        LogContext.init("code-tid", "code-sid");
+    }
+
+    @AfterEach
+    void clear() {
+        LogContext.clear();
+    }
+
+    @Test
+    void insufficientFundsMapsToUnprocessableEntity() throws Exception {
+        assertProblem("/codes/insufficient-funds", 422, "INSUFFICIENT_FUNDS", "Insufficient funds");
+    }
+
+    @Test
+    void dailyLimitExceededMapsToUnprocessableEntity() throws Exception {
+        assertProblem("/codes/daily-limit", 422, "DAILY_LIMIT_EXCEEDED", "Daily transfer limit exceeded");
+    }
+
+    @Test
+    void idempotencyKeyRequiredMapsToBadRequest() throws Exception {
+        assertProblem("/codes/key-required", 400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required");
+    }
+
+    @Test
+    void idempotencyKeyReusedMapsToConflict() throws Exception {
+        assertProblem("/codes/key-reused", 409, "IDEMPOTENCY_KEY_REUSED", "Idempotency-Key was already used");
+    }
+
+    @Test
+    void invalidRequestFamilyMapsToBadRequest() throws Exception {
+        assertProblem("/codes/invalid", 400, "INVALID_REQUEST", "Request contains invalid values");
+    }
+
+    private void assertProblem(String path, int status, String errorCode, String detailPrefix) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.status").value(status))
+                .andExpect(jsonPath("$.errorCode").value(errorCode))
+                .andExpect(jsonPath("$.tid").value("code-tid"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith(detailPrefix)));
+    }
+
+    @RestController
+    @RequestMapping("/codes")
+    static class CodeController {
+
+        @GetMapping("/insufficient-funds")
+        void insufficientFunds() {
+            throw new BusinessRuleException(ErrorCode.INSUFFICIENT_FUNDS);
+        }
+
+        @GetMapping("/daily-limit")
+        void dailyLimit() {
+            throw new BusinessRuleException(ErrorCode.DAILY_LIMIT_EXCEEDED);
+        }
+
+        @GetMapping("/key-required")
+        void keyRequired() {
+            throw new InvalidRequestException(ErrorCode.IDEMPOTENCY_KEY_REQUIRED);
+        }
+
+        @GetMapping("/key-reused")
+        void keyReused() {
+            throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        }
+
+        @GetMapping("/invalid")
+        void invalid() {
+            throw new InvalidRequestException(ErrorCode.INVALID_REQUEST);
+        }
+    }
+}

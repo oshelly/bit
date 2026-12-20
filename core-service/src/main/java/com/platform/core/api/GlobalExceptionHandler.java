@@ -1,6 +1,9 @@
 package com.platform.core.api;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.platform.core.domain.exception.ErrorCode;
+import com.platform.core.domain.exception.InvalidRequestException;
 import com.platform.core.domain.exception.PlatformException;
 import com.platform.observability.LogContext;
 import jakarta.persistence.OptimisticLockException;
@@ -10,14 +13,32 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.util.List;
+import java.math.BigDecimal;
+import java.time.temporal.Temporal;
 import java.util.Map;
+import java.util.StringJoiner;
+import java.util.TreeMap;
+import java.util.UUID;
 
+/**
+ * Central mapping of failures to RFC-7807 problems.
+ *
+ * <p>Every 400 is logged at WARN as {@code Bad request [CODE]: detail} and answered with a specific, developer-friendly
+ * {@code detail} naming the offending field, header or parameter, plus an {@code errors} map (name to reason).
+ * Details are built only from fixed templates and sanitized names: never from raw exception messages, stack traces,
+ * class names, SQL, or echoed request payloads.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -25,24 +46,48 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> handleIllegalArgument(IllegalArgumentException exception) {
-        return problem(HttpStatus.BAD_REQUEST, "Invalid request", ErrorCode.INVALID_REQUEST);
+        // The message of a raw IllegalArgumentException is never exposed or logged: it may carry internals.
+        return badRequest(new InvalidRequestException());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return badRequest(InvalidRequestException.invalidType(exception.getName(), friendlyType(exception.getRequiredType())));
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ProblemDetail> handleMissingHeader(MissingRequestHeaderException exception) {
+        return badRequest(InvalidRequestException.missingHeader(exception.getHeaderName()));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ProblemDetail> handleMissingParameter(MissingServletRequestParameterException exception) {
+        return badRequest(InvalidRequestException.missingParameter(exception.getParameterName()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handleUnreadableBody(HttpMessageNotReadableException exception) {
+        Throwable cause = exception.getCause();
+        if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
+            // Names the field and the expected type; the offending raw value is deliberately not echoed.
+            return badRequest(InvalidRequestException.invalidType(pathOf(mismatch), friendlyType(mismatch.getTargetType())));
+        }
+        if (cause instanceof JsonProcessingException) {
+            return badRequest(InvalidRequestException.malformedBody());
+        }
+        return badRequest(InvalidRequestException.unreadableBody());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException exception) {
-        ProblemDetail problem = createProblem(
-                HttpStatus.BAD_REQUEST,
-                "Validation failed",
-                ErrorCode.VALIDATION_FAILED
-        );
-        List<Map<String, String>> errors = exception.getBindingResult().getFieldErrors().stream()
-                .map(error -> Map.of(
-                        "field", error.getField(),
-                        "message", error.getDefaultMessage() == null ? "Invalid value" : error.getDefaultMessage()
-                ))
-                .toList();
-        problem.setProperty("errors", errors);
-        return ResponseEntity.badRequest().body(problem);
+        Map<String, String> errors = new TreeMap<>();
+        for (FieldError error : exception.getBindingResult().getFieldErrors()) {
+            errors.merge(error.getField(), constraintMessage(error), (first, second) -> first + "; " + second);
+        }
+        for (ObjectError error : exception.getBindingResult().getGlobalErrors()) {
+            errors.merge("request", constraintMessage(error), (first, second) -> first + "; " + second);
+        }
+        return badRequest(InvalidRequestException.validationFailed(errors));
     }
 
     @ExceptionHandler({
@@ -62,6 +107,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handlePlatformException(PlatformException exception) {
         ErrorCode errorCode = exception.errorCode();
         HttpStatus status = statusFor(errorCode);
+        if (exception instanceof InvalidRequestException invalid) {
+            return badRequest(invalid);
+        }
+        if (status == HttpStatus.BAD_REQUEST) {
+            return badRequest(errorCode, errorCode.safeMessage(), Map.of());
+        }
         return problem(status, status.getReasonPhrase(), errorCode);
     }
 
@@ -75,12 +126,83 @@ public class GlobalExceptionHandler {
         );
     }
 
+    private ResponseEntity<ProblemDetail> badRequest(InvalidRequestException exception) {
+        return badRequest(exception.errorCode(), exception.detail(), exception.errors());
+    }
+
+    private ResponseEntity<ProblemDetail> badRequest(ErrorCode errorCode, String detail, Map<String, String> errors) {
+        LOGGER.warn("Bad request [{}]: {}", errorCode, detail);
+        String title = errorCode == ErrorCode.VALIDATION_FAILED ? "Validation failed" : "Bad Request";
+        ProblemDetail problem = createProblem(HttpStatus.BAD_REQUEST, title, errorCode, detail);
+        if (!errors.isEmpty()) {
+            problem.setProperty("errors", errors);
+        }
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    /**
+     * Fixed English messages keyed by the constraint code. The framework's default message is locale dependent and
+     * may embed internals, so it is never used.
+     */
+    private static String constraintMessage(ObjectError error) {
+        String code = error.getCode() == null ? "" : error.getCode();
+        return switch (code) {
+            case "NotBlank" -> "must not be blank";
+            case "NotNull" -> "must not be null";
+            case "NotEmpty" -> "must not be empty";
+            case "Size" -> sizeMessage(error.getArguments());
+            case "Positive" -> "must be greater than 0";
+            case "PositiveOrZero" -> "must not be negative";
+            default -> "is invalid";
+        };
+    }
+
+    private static String sizeMessage(Object[] arguments) {
+        // Bean validation passes [field, max, min].
+        if (arguments != null && arguments.length >= 3 && arguments[1] instanceof Integer max
+                && arguments[2] instanceof Integer min) {
+            return min == 0 ? "size must be at most " + max : "size must be between " + min + " and " + max;
+        }
+        return "has an invalid size";
+    }
+
+    private static String pathOf(MismatchedInputException exception) {
+        StringJoiner path = new StringJoiner(".");
+        for (var reference : exception.getPath()) {
+            path.add(reference.getFieldName() != null ? reference.getFieldName() : "[" + reference.getIndex() + "]");
+        }
+        return path.toString();
+    }
+
+    /** Short, fixed description of the expected type; {@code null} when no friendly name exists. */
+    private static String friendlyType(Class<?> type) {
+        if (type == null) {
+            return null;
+        }
+        if (UUID.class.equals(type)) {
+            return "UUID";
+        }
+        if (BigDecimal.class.equals(type)) {
+            return "decimal number";
+        }
+        if (Number.class.isAssignableFrom(type) || type.isPrimitive() && !boolean.class.equals(type)) {
+            return "number";
+        }
+        if (Boolean.class.equals(type) || boolean.class.equals(type)) {
+            return "boolean";
+        }
+        if (Temporal.class.isAssignableFrom(type)) {
+            return "ISO-8601 date-time";
+        }
+        return null;
+    }
+
     private HttpStatus statusFor(ErrorCode errorCode) {
         return switch (errorCode) {
-            case INVALID_REQUEST, VALIDATION_FAILED -> HttpStatus.BAD_REQUEST;
-            case BUSINESS_RULE_VIOLATION -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case INVALID_REQUEST, VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED -> HttpStatus.BAD_REQUEST;
+            case BUSINESS_RULE_VIOLATION, INSUFFICIENT_FUNDS, DAILY_LIMIT_EXCEEDED -> HttpStatus.UNPROCESSABLE_ENTITY;
             case RESOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case CONFLICT -> HttpStatus.CONFLICT;
+            case CONFLICT, IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
             case EXTERNAL_DEPENDENCY_FAILURE -> HttpStatus.BAD_GATEWAY;
             case EXTERNAL_DEPENDENCY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
@@ -88,11 +210,11 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, ErrorCode errorCode) {
-        return ResponseEntity.status(status).body(createProblem(status, title, errorCode));
+        return ResponseEntity.status(status).body(createProblem(status, title, errorCode, errorCode.safeMessage()));
     }
 
-    private ProblemDetail createProblem(HttpStatus status, String title, ErrorCode errorCode) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, errorCode.safeMessage());
+    private ProblemDetail createProblem(HttpStatus status, String title, ErrorCode errorCode, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setTitle(title);
         problem.setProperty("tid", LogContext.getTid());
         problem.setProperty("errorCode", errorCode.name());

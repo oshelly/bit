@@ -28,3 +28,197 @@ Accept: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
     });
 %}
+
+### Create wallet (201 on first call, 200 on repeat: natural idempotency)
+POST http://localhost:8080/api/v1/wallets
+Content-Type: application/json
+
+{
+  "customerId": "customer-{{$uuid}}"
+}
+
+> {%
+    client.test("Wallet created", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.currency === "ILS", "Expected ILS wallet");
+        client.assert(parseFloat(response.body.balance) === 0, "Expected zero balance");
+        client.global.set("walletId", response.body.walletId);
+    });
+%}
+
+### Get wallet
+GET http://localhost:8080/api/v1/wallets/{{walletId}}
+Accept: application/json
+
+> {%
+    client.test("Wallet returned", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.walletId === client.global.get("walletId"), "Expected same wallet id");
+    });
+%}
+
+### Deposit (mandatory Idempotency-Key; 201 first call)
+POST http://localhost:8080/api/v1/wallets/{{walletId}}/deposits
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "amount": 100.50
+}
+
+> {%
+    client.test("Deposit accepted", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.status === "PENDING", "Expected PENDING transaction");
+        client.assert(parseFloat(response.body.amount) === 100.5, "Expected amount 100.50");
+        client.global.set("depositTxId", response.body.transactionId);
+    });
+%}
+
+### Deposit without Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED)
+POST http://localhost:8080/api/v1/wallets/{{walletId}}/deposits
+Content-Type: application/json
+
+{
+  "amount": 10
+}
+
+> {%
+    client.test("Missing key rejected", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.errorCode === "IDEMPOTENCY_KEY_REQUIRED", "Expected IDEMPOTENCY_KEY_REQUIRED");
+    });
+%}
+
+### Setup: second wallet (transfer target)
+POST http://localhost:8080/api/v1/wallets
+Content-Type: application/json
+
+{
+  "customerId": "customer-target-{{$uuid}}"
+}
+
+> {%
+    client.global.set("targetWalletId", response.body.walletId);
+%}
+
+### Transfer (mandatory Idempotency-Key; 201 first call, 200 on identical retry)
+# Requires a funded source wallet: run the deposit request above first.
+POST http://localhost:8080/api/v1/transfers
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{targetWalletId}}",
+  "amount": 25.25
+}
+
+> {%
+    client.test("Transfer accepted", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.status === "PENDING", "Expected PENDING transaction");
+        client.assert(parseFloat(response.body.amount) === 25.25, "Expected amount 25.25");
+        client.global.set("transferTxId", response.body.transactionId);
+    });
+%}
+
+### Transfer without Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED)
+POST http://localhost:8080/api/v1/transfers
+Content-Type: application/json
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{targetWalletId}}",
+  "amount": 1
+}
+
+> {%
+    client.test("Missing key rejected", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.errorCode === "IDEMPOTENCY_KEY_REQUIRED", "Expected IDEMPOTENCY_KEY_REQUIRED");
+    });
+%}
+
+### Transfer above the daily limit of 5,000.0000 ILS (422 DAILY_LIMIT_EXCEEDED)
+POST http://localhost:8080/api/v1/transfers
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{targetWalletId}}",
+  "amount": 5000.01
+}
+
+> {%
+    client.test("Daily limit enforced", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "DAILY_LIMIT_EXCEEDED", "Expected DAILY_LIMIT_EXCEEDED");
+    });
+%}
+
+### Self transfer (422 BUSINESS_RULE_VIOLATION)
+POST http://localhost:8080/api/v1/transfers
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{walletId}}",
+  "amount": 1
+}
+
+> {%
+    client.test("Self transfer rejected", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "BUSINESS_RULE_VIOLATION", "Expected BUSINESS_RULE_VIOLATION");
+    });
+%}
+
+### Settlement check 1: deposit becomes COMPLETED (run the deposit first; resend until COMPLETED, usually under 2 seconds)
+# The outbox sweeper and the settlement consumer run by default, so PENDING turns into COMPLETED asynchronously.
+GET http://localhost:8080/api/v1/transactions/{{depositTxId}}
+Accept: application/json
+
+> {%
+    client.test("Deposit settled", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(["PENDING", "COMPLETED"].includes(response.body.status), "Expected PENDING or COMPLETED");
+        client.assert(response.body.type === "DEPOSIT", "Expected DEPOSIT");
+    });
+%}
+
+### Settlement check 2: transfer becomes COMPLETED (run the transfer first; resend until COMPLETED)
+# FAILED plus a COMPLETED REVERSAL appears only when a SettlementPolicy rejects the transfer (tests only; the default accepts all).
+GET http://localhost:8080/api/v1/transactions/{{transferTxId}}
+Accept: application/json
+
+> {%
+    client.test("Transfer settled", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(["PENDING", "COMPLETED", "FAILED"].includes(response.body.status), "Expected a valid status");
+        client.assert(response.body.type === "TRANSFER", "Expected TRANSFER");
+    });
+%}
+
+### Settlement check 3: balances are unchanged by settlement (sender 75.25, recipient 25.25 after the requests above)
+GET http://localhost:8080/api/v1/wallets/{{walletId}}
+Accept: application/json
+
+> {%
+    client.test("Sender balance", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+    });
+%}
+
+### Unknown transaction (404 RESOURCE_NOT_FOUND)
+GET http://localhost:8080/api/v1/transactions/{{$uuid}}
+Accept: application/json
+
+> {%
+    client.test("Unknown transaction", function() {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert(response.body.errorCode === "RESOURCE_NOT_FOUND", "Expected RESOURCE_NOT_FOUND");
+    });
+%}

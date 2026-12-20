@@ -34,4 +34,5 @@ alwaysApply: true
 - **Docker & Git:** Do NOT run `docker compose up` or `git commit` unless explicitly requested by the user.
 - **Living Artifacts:**
   - Keep `DESIGN.md` updated with Financial Invariants, TPS right-sizing, and ASCII flow diagrams (`--->`).
+  - Keep `ARCHITECTURE.md` in sync with the implemented code per `architecture-map-sync/SKILL.md`: present a Class & Logic Blueprint before coding a milestone, and update the file right after its tests pass.
   - Update `api-tests.http` with executable IntelliJ HTTP Client requests (`{{$uuid}}` and JS assertions) whenever REST endpoints are added or changed.
