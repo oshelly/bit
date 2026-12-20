@@ -109,7 +109,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `ErrorCode` | domain | Closed set of error codes with safe client messages (`INVALID_REQUEST`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `BUSINESS_RULE_VIOLATION`, `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `EXTERNAL_DEPENDENCY_FAILURE`, `EXTERNAL_DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`) | none |
 | `InvalidRequestException` | domain | Input errors, HTTP 400. Carries a safe, specific `detail()` and an `errors()` field map built by factories (`field`, `unsupportedValue`, `invalidType`, `missingHeader`, `missingParameter`, `validationFailed`, `malformedBody`); echoed client values are sanitized and truncated to 20 characters | `PlatformException` |
 | `BusinessRuleException` | domain | Business rule violations, HTTP 422 (default `BUSINESS_RULE_VIOLATION`, or `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`) | `PlatformException` |
-| `ResourceNotFoundException` | domain | Missing resources, HTTP 404 | `PlatformException` |
+| `ResourceNotFoundException` | domain | Missing resources, HTTP 404; factories `wallet(id)` and `transaction(id)` carry a specific `detail` naming the id (`PlatformException.detail()` defaults to the code's safe message) | `PlatformException` |
 | `ConflictException` | domain | State conflicts, HTTP 409 (default `CONFLICT`, or `IDEMPOTENCY_KEY_REUSED`) | `PlatformException` |
 | `ExternalDependencyException` | domain | Dependency failure 502 or unavailable 503 | `PlatformException` |
 
@@ -161,7 +161,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `TransferRequest`, `TransferResponse` | api | Transfer request and response records | `Transaction` |
 | `TransactionController` | api | `GET /api/v1/transactions/{transactionId}` | `TransactionQueryService` |
 | `TransactionResponse` | api | Transaction view: type, status, wallets, amount, `failureReason`, `reversesTransactionId` | `Transaction` |
-| `GlobalExceptionHandler` | api | Maps `PlatformException` families and framework errors to RFC-7807 `ProblemDetail` with `errorCode` and `tid`. Every 400 (domain, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`) takes one path: logs `WARN "Bad request [CODE]: detail"` and returns a specific `detail` plus an `errors` map, never raw exception text, class names, SQL or request values | `ErrorCode`, `InvalidRequestException`, `LogContext` |
+| `GlobalExceptionHandler` | api | Maps `PlatformException` families and framework errors to RFC-7807 `ProblemDetail` with `errorCode` and `tid`. Every 4xx is logged once at `WARN "API error [CODE]: detail"` with the `TID` in the MDC. Every 400 (domain, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`) returns a specific `detail` plus an `errors` map; a 404 names the missing resource and id (`ResourceNotFoundException.wallet(id)`, `.transaction(id)`), never raw exception text, class names, SQL or request values | `ErrorCode`, `InvalidRequestException`, `LogContext` |
 | `CreateWalletRequest`, `WalletResponse` | api | Wallet request and response records | `Wallet` |
 | `DepositRequest`, `DepositResponse` | api | Deposit request and response records | `Transaction` |
 
@@ -198,6 +198,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 |---|---|
 | `MoneyTest`, `WalletTest`, `TransactionStatusTest`, `LedgerPostingTest` | Pure domain rules, funding shards, request hash |
 | `ErrorCodeMappingTest` | HTTP status, `errorCode`, `tid`, safe detail per exception family |
+| `TransferExistingWalletsIntegrationTest` | Regression: transfers between existing wallets never answer 404; unfunded source is 422; unknown source or target is a 404 naming the wallet id |
 | `GlobalExceptionHandlerTest` | Exact 400 `detail` and `errors` map for every source (validation, domain field, header, parameter, path type, malformed body, hostile value), no leaked internals, the single `WARN` log line with `TID`, no `WARN` for 422 or 404 |
 | `BadRequestDiagnosticsIntegrationTest` | The same diagnostics on the real wallet, deposit, transfer and transaction endpoints, including malformed JSON (previously a 500) |
 | `ArchitectureTest` | Layer and exception ArchUnit rules |
@@ -358,8 +359,8 @@ GET /api/v1/transactions/{transactionId}
 ## 5. Observability Wiring (Implemented)
 - Logs: `LogContext` tags `flow`, `step` (`IDEMPOTENCY_CHECK`, `LIMIT_GATE`, `BALANCE_LOCK`, `LIMIT_COMMIT`, `LEDGER_COMMIT`, `DEPOSIT_COMMIT`, `WALLET_INSERT`), `account_id`, `customer_id`, `idempotency_key` in the services; `TID`/`SID` from `CorrelationFilter`.
 - Metrics: `payments.transactions.total{flow,currency,outcome}`, `payments.transactions.duration{flow,outcome}`, `payments.limit.compensation.total{outcome}`, `payments.limit.gate.rejections.total{flow}`, `payments.settlement.total{outcome}`, `payments.settlement.duration{outcome}`, `payments.settlement.reversal.blocked` via `DomainMetrics`. Bounded by `MetricsConfig`. Settlement logs carry `flow=SETTLEMENT`, `step` (`CONSUME`, `SETTLE`, `SETTLE_REVERSE`, `SETTLE_DLT`), `transaction_id`, `event_type`, and the original `TID`.
-- Resilience: Resilience4j circuit breaker `redis-limit` (`application.yml`) around every Redis call; Redis command timeout `spring.data.redis.timeout` = `REDIS_COMMAND_TIMEOUT`, default `20ms`.
-- Errors: every failure goes through `GlobalExceptionHandler` as `ProblemDetail` with `errorCode` and `tid`; every 400 is also logged at `WARN` (`Bad request [CODE]: detail`) with the `TID` in the MDC.
+- Resilience: Resilience4j circuit breaker `redis-limit` (`application.yml`) around every Redis call; Redis socket connect timeout `spring.data.redis.connect-timeout` = `REDIS_CONNECT_TIMEOUT`, default `500ms`; command timeout `spring.data.redis.timeout` = `REDIS_COMMAND_TIMEOUT`, default `200ms` (kept separate so the connection handshake cannot fail on a command-sized timeout).
+- Errors: every failure goes through `GlobalExceptionHandler` as `ProblemDetail` with `errorCode` and `tid`; every 4xx is also logged at `WARN` (`API error [CODE]: detail`) with the `TID` in the MDC.
 
 ## 6. Not Yet Implemented
 - A real settlement rail: `AcceptAllSettlementPolicy` simulates it, so the reversal path is exercised only by tests that override the policy.

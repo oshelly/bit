@@ -26,12 +26,12 @@ Apply these rules whenever adding or changing domain, application, or API error 
 - Map exceptions centrally in `GlobalExceptionHandler` to RFC-7807 `ProblemDetail`.
 - Every problem response includes the finite `errorCode` and the current `tid` from `LogContext`.
 - Map the exception families to their documented HTTP statuses; never infer a response from raw exception text.
-- For every status other than 400, return only the `ErrorCode` safe message as `detail`. Keep unexpected failure details sanitized and log the exception through the repository's structured logging conventions.
+- For statuses other than 400, `detail` is the `ErrorCode` safe message, except `ResourceNotFoundException`, which names the missing resource and its id through its factories (`wallet(id)` ---> `Wallet <id> was not found.`, `transaction(id)`). Ids are allowed in this detail; names, amounts and request bodies are not. Keep unexpected failure details sanitized and log the exception through the repository's structured logging conventions.
 
 ## 4. 400 Bad Request Diagnostics (Permanent Standard)
 Every 400, whatever its source (domain `InvalidRequestException`, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`), goes through one code path in `GlobalExceptionHandler` that does both of the following.
 
-1. **Log at `WARN`, always:** `LOGGER.warn("Bad request [{}]: {}", errorCode, detail)`. The line carries the `tid` through the MDC and must be visible in the console and JSON logs. Do not log the stack trace or the request body. Other statuses are not logged by this path.
+1. **Log at `WARN`, always:** `LOGGER.warn("API error [{}]: {}", errorCode, detail)`, for EVERY 4xx (400, 404, 409, 422), not only 400. The line carries the `tid` through the MDC and must be visible in the console and JSON logs. Do not log the stack trace or the request body. 5xx are logged at `ERROR` by their own path.
 2. **Return a specific `detail` and an `errors` map:**
    - `detail` names the field, header, or parameter and why it failed, for example `currency: unsupported value 'NIS' (expected ILS)`, `Missing required header: Idempotency-Key`, `amount: must have at most 4 decimal places`, or `id: invalid value, expected UUID`. Several failures are joined with `; ` in alphabetical field order.
    - `errors` is a map from the offending field, header, or parameter name to a short reason (for example `{"Idempotency-Key": "required header is missing"}`). Omit it only when nothing specific is known.

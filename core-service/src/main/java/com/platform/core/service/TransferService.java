@@ -157,15 +157,15 @@ public class TransferService {
     }
 
     private void requireCustomerWallet(UUID walletId) {
-        WalletType type = wallets.findTypeById(walletId).orElseThrow(ResourceNotFoundException::new);
+        WalletType type = wallets.findTypeById(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
         if (type != WalletType.CUSTOMER) {
-            throw new ResourceNotFoundException();
+            throw ResourceNotFoundException.wallet(walletId);
         }
     }
 
     private static Wallet find(List<Wallet> locked, UUID walletId) {
         return locked.stream().filter(w -> w.walletId().equals(walletId)).findFirst()
-                .orElseThrow(ResourceNotFoundException::new);
+                .orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
     }
 
     /**

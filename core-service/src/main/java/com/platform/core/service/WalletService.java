@@ -54,9 +54,9 @@ public class WalletService {
     }
 
     public Wallet getWallet(UUID walletId) {
-        Wallet wallet = wallets.findById(walletId).orElseThrow(ResourceNotFoundException::new);
+        Wallet wallet = wallets.findById(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
         if (wallet.type() != WalletType.CUSTOMER) {
-            throw new ResourceNotFoundException();
+            throw ResourceNotFoundException.wallet(walletId);
         }
         return wallet;
     }

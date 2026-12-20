@@ -34,8 +34,9 @@ import java.util.UUID;
 /**
  * Central mapping of failures to RFC-7807 problems.
  *
- * <p>Every 400 is logged at WARN as {@code Bad request [CODE]: detail} and answered with a specific, developer-friendly
- * {@code detail} naming the offending field, header or parameter, plus an {@code errors} map (name to reason).
+ * <p>Every 4xx is logged at WARN as {@code API error [CODE]: detail} (no stack trace; the {@code tid} comes from the MDC).
+ * A 400 is answered with a specific, developer-friendly {@code detail} naming the offending field, header or parameter,
+ * plus an {@code errors} map (name to reason).
  * Details are built only from fixed templates and sanitized names: never from raw exception messages, stack traces,
  * class names, SQL, or echoed request payloads.
  */
@@ -113,7 +114,7 @@ public class GlobalExceptionHandler {
         if (status == HttpStatus.BAD_REQUEST) {
             return badRequest(errorCode, errorCode.safeMessage(), Map.of());
         }
-        return problem(status, status.getReasonPhrase(), errorCode);
+        return problem(status, status.getReasonPhrase(), errorCode, exception.detail());
     }
 
     @ExceptionHandler(Exception.class)
@@ -131,7 +132,7 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ProblemDetail> badRequest(ErrorCode errorCode, String detail, Map<String, String> errors) {
-        LOGGER.warn("Bad request [{}]: {}", errorCode, detail);
+        logClientError(errorCode, detail);
         String title = errorCode == ErrorCode.VALIDATION_FAILED ? "Validation failed" : "Bad Request";
         ProblemDetail problem = createProblem(HttpStatus.BAD_REQUEST, title, errorCode, detail);
         if (!errors.isEmpty()) {
@@ -209,8 +210,20 @@ public class GlobalExceptionHandler {
         };
     }
 
+    /** Every 4xx is visible in the console and JSON logs with its {@code tid} (from the MDC), without a stack trace. */
+    private static void logClientError(ErrorCode errorCode, String detail) {
+        LOGGER.warn("API error [{}]: {}", errorCode, detail);
+    }
+
+    private ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, ErrorCode errorCode, String detail) {
+        if (status.is4xxClientError()) {
+            logClientError(errorCode, detail);
+        }
+        return ResponseEntity.status(status).body(createProblem(status, title, errorCode, detail));
+    }
+
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, ErrorCode errorCode) {
-        return ResponseEntity.status(status).body(createProblem(status, title, errorCode, errorCode.safeMessage()));
+        return problem(status, title, errorCode, errorCode.safeMessage());
     }
 
     private ProblemDetail createProblem(HttpStatus status, String title, ErrorCode errorCode, String detail) {

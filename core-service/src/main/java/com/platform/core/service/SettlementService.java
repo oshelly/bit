@@ -60,7 +60,7 @@ public class SettlementService {
         long start = System.nanoTime();
         try (LogContext.Scope ignored = LogContext.withTags(Map.of("flow", Flow.SETTLEMENT.name(),
                 "step", "SETTLE", "transaction_id", String.valueOf(transactionId)))) {
-            Transaction transaction = transactions.findById(transactionId).orElseThrow(ResourceNotFoundException::new);
+            Transaction transaction = transactions.findById(transactionId).orElseThrow(() -> ResourceNotFoundException.transaction(transactionId));
             SettlementOutcome outcome;
             if (transaction.status() != TransactionStatus.PENDING) {
                 outcome = SettlementOutcome.ALREADY_SETTLED;
@@ -88,13 +88,13 @@ public class SettlementService {
     }
 
     private SettlementOutcome reverse(UUID transactionId) {
-        Transaction original = transactions.findById(transactionId).orElseThrow(ResourceNotFoundException::new);
+        Transaction original = transactions.findById(transactionId).orElseThrow(() -> ResourceNotFoundException.transaction(transactionId));
         try (LogContext.Scope ignored = LogContext.withTag("step", "SETTLE_REVERSE")) {
             // Ascending wallet_id order inside one statement: same lock order as transfers and deposits.
             List<Wallet> locked = wallets.findAllByIdForUpdate(
                     List.of(original.sourceWalletId(), original.targetWalletId()));
             // Re-read under the wallet locks: a concurrent delivery may have settled it while this one waited.
-            Transaction current = transactions.findById(transactionId).orElseThrow(ResourceNotFoundException::new);
+            Transaction current = transactions.findById(transactionId).orElseThrow(() -> ResourceNotFoundException.transaction(transactionId));
             if (current.status() != TransactionStatus.PENDING) {
                 return SettlementOutcome.ALREADY_SETTLED;
             }
@@ -124,6 +124,6 @@ public class SettlementService {
 
     private static Wallet find(List<Wallet> locked, UUID walletId) {
         return locked.stream().filter(w -> w.walletId().equals(walletId)).findFirst()
-                .orElseThrow(ResourceNotFoundException::new);
+                .orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
     }
 }

@@ -53,6 +53,8 @@ class GlobalExceptionHandlerTest {
     private final Logger handlerLogger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private ListAppender<ILoggingEvent> logEvents;
 
+    private static final java.util.UUID MISSING_ID = java.util.UUID.fromString("11111111-2222-3333-4444-555555555555");
+
     @BeforeEach
     void initializeLogContext() {
         LogContext.init("test-tid", "test-sid");
@@ -211,7 +213,7 @@ class GlobalExceptionHandlerTest {
         assertThat(warnings()).hasSize(1);
         ILoggingEvent event = warnings().get(0);
         assertThat(event.getFormattedMessage())
-                .isEqualTo("Bad request [INVALID_REQUEST]: currency: unsupported value 'NIS' (expected ILS)");
+                .isEqualTo("API error [INVALID_REQUEST]: currency: unsupported value 'NIS' (expected ILS)");
         assertThat(event.getMDCPropertyMap()).containsEntry("TID", "test-tid");
         assertThat(event.getThrowableProxy()).isNull();
     }
@@ -224,16 +226,40 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/errors/illegal-argument"));
 
         assertThat(warnings()).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-                "Bad request [VALIDATION_FAILED]: value: must not be blank",
-                "Bad request [INVALID_REQUEST]: id: invalid value, expected UUID",
-                "Bad request [INVALID_REQUEST]: Missing required header: X-Required",
-                "Bad request [INVALID_REQUEST]: " + ErrorCode.INVALID_REQUEST.safeMessage());
+                "API error [VALIDATION_FAILED]: value: must not be blank",
+                "API error [INVALID_REQUEST]: id: invalid value, expected UUID",
+                "API error [INVALID_REQUEST]: Missing required header: X-Required",
+                "API error [INVALID_REQUEST]: " + ErrorCode.INVALID_REQUEST.safeMessage());
+    }
+
+
+    @Test
+    void every4xxIsLoggedAtWarnWithCodeAndDetail() throws Exception {
+        mockMvc.perform(get("/test/errors/business-rule")).andExpect(status().isUnprocessableEntity());
+        mockMvc.perform(get("/test/errors/not-found")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/test/errors/platform-conflict")).andExpect(status().isConflict());
+        mockMvc.perform(get("/test/errors/optimistic-lock")).andExpect(status().isConflict());
+
+        assertThat(warnings()).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+                "API error [BUSINESS_RULE_VIOLATION]: " + ErrorCode.BUSINESS_RULE_VIOLATION.safeMessage(),
+                "API error [RESOURCE_NOT_FOUND]: Wallet " + MISSING_ID + " was not found.",
+                "API error [CONFLICT]: " + ErrorCode.CONFLICT.safeMessage(),
+                "API error [CONFLICT]: " + ErrorCode.CONFLICT.safeMessage());
+        assertThat(warnings()).allSatisfy(e -> assertThat(e.getMDCPropertyMap()).containsEntry("TID", "test-tid"));
     }
 
     @Test
-    void nonBadRequestErrorsAreNotLoggedAsBadRequests() throws Exception {
-        mockMvc.perform(get("/test/errors/business-rule")).andExpect(status().isUnprocessableEntity());
-        mockMvc.perform(get("/test/errors/not-found")).andExpect(status().isNotFound());
+    void notFoundNamesTheMissingResourceInTheDetail() throws Exception {
+        mockMvc.perform(get("/test/errors/not-found"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("Wallet " + MISSING_ID + " was not found."))
+                .andExpect(jsonPath("$.tid").value("test-tid"));
+    }
+
+    @Test
+    void unexpectedServerErrorsAreNotLoggedAsWarnings() throws Exception {
+        mockMvc.perform(get("/test/errors/unexpected")).andExpect(status().isInternalServerError());
 
         assertThat(warnings()).isEmpty();
     }
@@ -308,7 +334,7 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/not-found")
         void notFound() {
-            throw new ResourceNotFoundException();
+            throw ResourceNotFoundException.wallet(MISSING_ID);
         }
 
         @GetMapping("/platform-conflict")

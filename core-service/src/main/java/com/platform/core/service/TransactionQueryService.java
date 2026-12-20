@@ -17,6 +17,6 @@ public class TransactionQueryService {
     }
 
     public Transaction get(UUID transactionId) {
-        return transactions.findById(transactionId).orElseThrow(ResourceNotFoundException::new);
+        return transactions.findById(transactionId).orElseThrow(() -> ResourceNotFoundException.transaction(transactionId));
     }
 }

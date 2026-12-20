@@ -69,9 +69,9 @@ public class DepositService {
     }
 
     private DepositResult doDeposit(UUID walletId, Money amount, String idempotencyKey) {
-        WalletType type = wallets.findTypeById(walletId).orElseThrow(ResourceNotFoundException::new);
+        WalletType type = wallets.findTypeById(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
         if (type != WalletType.CUSTOMER) {
-            throw new ResourceNotFoundException();
+            throw ResourceNotFoundException.wallet(walletId);
         }
 
         UUID fundingWalletId = FundingWallets.walletIdFor(walletId);
@@ -88,7 +88,7 @@ public class DepositService {
         }
 
         // Only the target customer wallet is locked. The funding wallet is debited by one atomic UPDATE.
-        Wallet locked = wallets.findByIdForUpdate(walletId).orElseThrow(ResourceNotFoundException::new);
+        Wallet locked = wallets.findByIdForUpdate(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
         Wallet credited = locked.credit(amount);
         wallets.saveBalance(credited);
         Money fundingBalanceAfter = wallets.debitFundingWallet(fundingWalletId, amount);
