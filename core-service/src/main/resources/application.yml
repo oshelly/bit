@@ -40,6 +40,16 @@ spring:
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
 
+# Verbose by default for local development; production overrides these through the LOG_LEVEL_* variables.
+# HttpDebugLoggingFilter is active only while com.platform.core is DEBUG.
+logging:
+  level:
+    com.platform.core: ${LOG_LEVEL_CORE:DEBUG}
+    org.hibernate.SQL: ${LOG_LEVEL_SQL:DEBUG}
+    org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_SQL_BIND:TRACE}
+    org.springframework.jdbc.core.JdbcTemplate: ${LOG_LEVEL_SQL:DEBUG}
+    org.springframework.jdbc.core.StatementCreatorUtils: ${LOG_LEVEL_SQL_BIND:TRACE}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

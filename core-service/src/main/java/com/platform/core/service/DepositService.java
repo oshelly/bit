@@ -51,6 +51,8 @@ public class DepositService {
         try (LogContext.Scope ignored = LogContext.withTags(Map.of(
                 "flow", Flow.DEPOSIT.name(), "step", "DEPOSIT_COMMIT", "account_id", String.valueOf(walletId),
                 "idempotency_key", String.valueOf(idempotencyKey)))) {
+            LOGGER.debug("Deposit requested: wallet={} amount={} {}", walletId, amount.amount().toPlainString(),
+                    amount.currency());
             IdempotencyKeys.require(idempotencyKey);
             amount.requirePositive();
             DepositResult result = transactionTemplate.execute(status -> doDeposit(walletId, amount, idempotencyKey));
@@ -78,20 +80,28 @@ public class DepositService {
         String requestHash = RequestHash.deposit(walletId, amount);
         Transaction pending = Transaction.pendingDeposit(fundingWalletId, walletId, amount, idempotencyKey, requestHash);
 
+        LOGGER.debug("Deposit target is a customer wallet; funding wallet {} selected", fundingWalletId);
         if (!transactions.insertIfAbsent(pending)) {
             Transaction existing = transactions.findByIdempotencyKey(walletId, idempotencyKey)
                     .orElseThrow(ResourceNotFoundException::new);
-            if (!existing.requestHash().equals(requestHash)) {
+            boolean sameRequest = existing.requestHash().equals(requestHash);
+            LOGGER.debug("Idempotency key already used by transaction {} (status {}); same request: {}",
+                    existing.transactionId(), existing.status(), sameRequest);
+            if (!sameRequest) {
                 throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
             }
             return new DepositResult(existing, true);
         }
+        LOGGER.debug("Pending deposit transaction {} inserted", pending.transactionId());
 
         // Only the target customer wallet is locked. The funding wallet is debited by one atomic UPDATE.
         Wallet locked = wallets.findByIdForUpdate(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
         Wallet credited = locked.credit(amount);
         wallets.saveBalance(credited);
         Money fundingBalanceAfter = wallets.debitFundingWallet(fundingWalletId, amount);
+        LOGGER.debug("Balances updated: wallet {} -> {}, funding wallet {} -> {}", walletId,
+                credited.balance().amount().toPlainString(), fundingWalletId,
+                fundingBalanceAfter.amount().toPlainString());
 
         LedgerPosting posting = LedgerPosting.deposit(fundingWalletId, walletId, amount);
         ledger.append(pending.transactionId(), posting.debit(), fundingBalanceAfter);
@@ -101,6 +111,8 @@ public class DepositService {
                 "{\"transactionId\":\"" + pending.transactionId() + "\",\"walletId\":\"" + walletId
                         + "\",\"amount\":\"" + amount.amount().toPlainString() + "\",\"currency\":\""
                         + amount.currency() + "\"}", LogContext.getTid()));
+        LOGGER.debug("Ledger entries and {} outbox event appended for transaction {}", OutboxEvent.DEPOSIT_CREATED,
+                pending.transactionId());
         return new DepositResult(pending, false);
     }
 }

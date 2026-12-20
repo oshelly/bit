@@ -38,7 +38,9 @@ public class WalletService {
         long start = System.nanoTime();
         try (LogContext.Scope ignored = LogContext.withTags(Map.of(
                 "flow", Flow.WALLET_CREATION.name(), "step", "WALLET_INSERT", "customer_id", String.valueOf(customerId)))) {
+            LOGGER.debug("Wallet creation requested: customer={} currency={}", customerId, currency);
             WalletCreation result = transactionTemplate.execute(status -> doCreate(customerId, currency));
+            LOGGER.debug("Wallet creation outcome: wallet={} created={}", result.wallet().walletId(), result.created());
             metrics.record(Flow.WALLET_CREATION, Money.ILS,
                     result.created() ? Outcome.SUCCESS : Outcome.DUPLICATE_SHORT_CIRCUIT, start);
             if (result.created()) {
@@ -55,6 +57,7 @@ public class WalletService {
 
     public Wallet getWallet(UUID walletId) {
         Wallet wallet = wallets.findById(walletId).orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
+        LOGGER.debug("Wallet lookup: wallet={} type={}", walletId, wallet.type());
         if (wallet.type() != WalletType.CUSTOMER) {
             throw ResourceNotFoundException.wallet(walletId);
         }

@@ -62,11 +62,15 @@ public class SettlementService {
                 "step", "SETTLE", "transaction_id", String.valueOf(transactionId)))) {
             Transaction transaction = transactions.findById(transactionId).orElseThrow(() -> ResourceNotFoundException.transaction(transactionId));
             SettlementOutcome outcome;
+            LOGGER.debug("Settlement started: transaction={} type={} status={} amount={}", transactionId,
+                    transaction.type(), transaction.status(), transaction.amount().amount().toPlainString());
             if (transaction.status() != TransactionStatus.PENDING) {
                 outcome = SettlementOutcome.ALREADY_SETTLED;
             } else if (policy.accepts(transaction)) {
+                LOGGER.debug("Settlement policy accepted transaction {}", transactionId);
                 outcome = complete(transaction);
             } else if (transaction.type() == TransactionType.TRANSFER) {
+                LOGGER.debug("Settlement policy rejected transfer {}; attempting reversal", transactionId);
                 outcome = transactionTemplate.execute(status -> reverse(transactionId));
             } else {
                 outcome = SettlementOutcome.REVERSAL_BLOCKED;
@@ -100,6 +104,8 @@ public class SettlementService {
             }
             Wallet sender = find(locked, original.sourceWalletId());
             Wallet recipient = find(locked, original.targetWalletId());
+            LOGGER.debug("Wallets locked for reversal: recipient {} holds {} against {} to return", recipient.walletId(),
+                    recipient.balance().amount().toPlainString(), original.amount().amount().toPlainString());
             if (recipient.balance().compareTo(original.amount()) < 0) {
                 return SettlementOutcome.REVERSAL_BLOCKED;
             }
@@ -118,6 +124,7 @@ public class SettlementService {
                     original.amount());
             ledger.append(reversal.transactionId(), posting.debit(), debited.balance());
             ledger.append(reversal.transactionId(), posting.credit(), credited.balance());
+            LOGGER.debug("Reversal transaction {} posted; original {} is now FAILED", reversal.transactionId(), transactionId);
             return SettlementOutcome.REVERSED;
         }
     }

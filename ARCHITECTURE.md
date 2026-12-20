@@ -159,6 +159,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `DepositController` | api | `POST /api/v1/wallets/{walletId}/deposits`, reads `Idempotency-Key`, 201 or 200 on replay | `DepositService`, `Money` |
 | `TransferController` | api | `POST /api/v1/transfers`, reads `Idempotency-Key`, 201 or 200 on replay | `TransferService`, `Money` |
 | `TransferRequest`, `TransferResponse` | api | Transfer request and response records | `Transaction` |
+| `HttpDebugLoggingFilter` | api | Development aid, active only while `com.platform.core` is `DEBUG`: logs request method, URI, `Idempotency-Key`, body, then response status, duration and body (truncated at 2,000 chars, actuator and API-doc paths skipped) with `TID`/`SID` from the MDC; runs right after `CorrelationFilter` | `OncePerRequestFilter` |
 | `TransactionController` | api | `GET /api/v1/transactions/{transactionId}` | `TransactionQueryService` |
 | `TransactionResponse` | api | Transaction view: type, status, wallets, amount, `failureReason`, `reversesTransactionId` | `Transaction` |
 | `GlobalExceptionHandler` | api | Maps `PlatformException` families and framework errors to RFC-7807 `ProblemDetail` with `errorCode` and `tid`. Every 4xx is logged once at `WARN "API error [CODE]: detail"` with the `TID` in the MDC. Every 400 (domain, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`) returns a specific `detail` plus an `errors` map; a 404 names the missing resource and id (`ResourceNotFoundException.wallet(id)`, `.transaction(id)`), never raw exception text, class names, SQL or request values | `ErrorCode`, `InvalidRequestException`, `LogContext` |
@@ -199,6 +200,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `MoneyTest`, `WalletTest`, `TransactionStatusTest`, `LedgerPostingTest` | Pure domain rules, funding shards, request hash |
 | `ErrorCodeMappingTest` | HTTP status, `errorCode`, `tid`, safe detail per exception family |
 | `TransferExistingWalletsIntegrationTest` | Regression: transfers between existing wallets never answer 404; unfunded source is 422; unknown source or target is a 404 naming the wallet id |
+| `HttpDebugLoggingFilterTest`, `VerboseLoggingDefaultsTest` | Debug filter logging, MDC, pass-through, debug-off, skipped paths, truncation, failing chain; verbose `application.yml` defaults |
 | `GlobalExceptionHandlerTest` | Exact 400 `detail` and `errors` map for every source (validation, domain field, header, parameter, path type, malformed body, hostile value), no leaked internals, the single `WARN` log line with `TID`, no `WARN` for 422 or 404 |
 | `BadRequestDiagnosticsIntegrationTest` | The same diagnostics on the real wallet, deposit, transfer and transaction endpoints, including malformed JSON (previously a 500) |
 | `ArchitectureTest` | Layer and exception ArchUnit rules |
@@ -357,6 +359,7 @@ GET /api/v1/transactions/{transactionId}
 ---
 
 ## 5. Observability Wiring (Implemented)
+- Dev verbosity: `application.yml` defaults `com.platform.core`, `org.hibernate.SQL`, `org.hibernate.orm.jdbc.bind`, `JdbcTemplate` and `StatementCreatorUtils` to DEBUG/TRACE (override with `LOG_LEVEL_CORE`, `LOG_LEVEL_SQL`, `LOG_LEVEL_SQL_BIND`; tests keep SQL tracing at INFO); services, consumer and sweeper log step-by-step `debug` checkpoints.
 - Logs: `LogContext` tags `flow`, `step` (`IDEMPOTENCY_CHECK`, `LIMIT_GATE`, `BALANCE_LOCK`, `LIMIT_COMMIT`, `LEDGER_COMMIT`, `DEPOSIT_COMMIT`, `WALLET_INSERT`), `account_id`, `customer_id`, `idempotency_key` in the services; `TID`/`SID` from `CorrelationFilter`.
 - Metrics: `payments.transactions.total{flow,currency,outcome}`, `payments.transactions.duration{flow,outcome}`, `payments.limit.compensation.total{outcome}`, `payments.limit.gate.rejections.total{flow}`, `payments.settlement.total{outcome}`, `payments.settlement.duration{outcome}`, `payments.settlement.reversal.blocked` via `DomainMetrics`. Bounded by `MetricsConfig`. Settlement logs carry `flow=SETTLEMENT`, `step` (`CONSUME`, `SETTLE`, `SETTLE_REVERSE`, `SETTLE_DLT`), `transaction_id`, `event_type`, and the original `TID`.
 - Resilience: Resilience4j circuit breaker `redis-limit` (`application.yml`) around every Redis call; Redis socket connect timeout `spring.data.redis.connect-timeout` = `REDIS_CONNECT_TIMEOUT`, default `500ms`; command timeout `spring.data.redis.timeout` = `REDIS_COMMAND_TIMEOUT`, default `200ms` (kept separate so the connection handshake cannot fail on a command-sized timeout).

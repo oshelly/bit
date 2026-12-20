@@ -54,8 +54,11 @@ public class SettlementConsumer {
         try (LogContext.Scope ignored = LogContext.withTags(Map.of("flow", Flow.SETTLEMENT.name(),
                 "step", "CONSUME", "account_id", String.valueOf(record.key()),
                 "event_type", String.valueOf(header(record, "event-type"))))) {
+            LOGGER.debug("Settlement event received: topic={} partition={} offset={} event_id={}", record.topic(),
+                    record.partition(), record.offset(), header(record, "event-id"));
             UUID transactionId = transactionId(record);
             SettlementOutcome outcome = settlement.settle(transactionId);
+            LOGGER.debug("Settlement of transaction {} finished with {}", transactionId, outcome);
             if (outcome == SettlementOutcome.REVERSAL_BLOCKED) {
                 deadLetter(record);
             }

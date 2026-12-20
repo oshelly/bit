@@ -15,7 +15,11 @@ import org.testcontainers.utility.DockerImageName;
  * Spring context never points at a container that a previous test class has already stopped.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(properties = {"platform.outbox.sweeper.enabled=false", "platform.settlement.consumer.enabled=false"})
+@TestPropertySource(properties = {"platform.outbox.sweeper.enabled=false", "platform.settlement.consumer.enabled=false",
+        // Keep the build output readable: SQL and bind tracing is a local-development aid.
+        "logging.level.org.hibernate.SQL=INFO", "logging.level.org.hibernate.orm.jdbc.bind=INFO",
+        "logging.level.org.springframework.jdbc.core.JdbcTemplate=INFO",
+        "logging.level.org.springframework.jdbc.core.StatementCreatorUtils=INFO"})
 public abstract class AbstractIntegrationTest {
 
     @ServiceConnection

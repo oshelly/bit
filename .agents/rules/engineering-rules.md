@@ -36,3 +36,6 @@ alwaysApply: true
   - Keep `DESIGN.md` updated with Financial Invariants, TPS right-sizing, and ASCII flow diagrams (`--->`).
   - Keep `ARCHITECTURE.md` in sync with the implemented code per `architecture-map-sync/SKILL.md`: present a Class & Logic Blueprint before coding a milestone, and update the file right after its tests pass.
   - Update `api-tests.http` with executable IntelliJ HTTP Client requests (`{{$uuid}}` and JS assertions) whenever REST endpoints are added or changed.
+
+## 4. Verbose Development Observability
+- Follow `verbose-dev-observability/SKILL.md`: keep the DEBUG/TRACE logging defaults in `application.yml` (production overrides them with `LOG_LEVEL_*`), keep `HttpDebugLoggingFilter` working, and add step-by-step `log.debug(...)` checkpoints (inputs, query outcomes, gate decisions, state transitions; never secrets) to every new service, consumer, and relay.

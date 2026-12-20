@@ -65,6 +65,8 @@ public class TransferService {
         try (LogContext.Scope ignored = LogContext.withTags(Map.of(
                 "flow", Flow.P2P_TRANSFER.name(), "step", "IDEMPOTENCY_CHECK",
                 "account_id", String.valueOf(sourceWalletId), "idempotency_key", String.valueOf(idempotencyKey)))) {
+            LOGGER.debug("Transfer requested: source={} target={} amount={}", sourceWalletId, targetWalletId,
+                    amount == null ? null : amount.amount().toPlainString());
             IdempotencyKeys.require(idempotencyKey);
             TransferCommand command = TransferCommand.of(sourceWalletId, targetWalletId, amount);
             String requestHash = RequestHash.transfer(sourceWalletId, targetWalletId, amount);
@@ -72,6 +74,8 @@ public class TransferService {
             // 1. Semantic replay first: a retry of a completed transfer must succeed even at the daily limit.
             Optional<Transaction> existing = transactions.findByIdempotencyKey(sourceWalletId, idempotencyKey);
             TransferResult result;
+            LOGGER.debug("Replay lookup for the idempotency key: {}",
+                    existing.map(t -> "found transaction " + t.transactionId() + " (" + t.status() + ")").orElse("none"));
             if (existing.isPresent()) {
                 result = replay(existing.get(), requestHash);
             } else {
@@ -98,6 +102,8 @@ public class TransferService {
     private void checkIngressGate(TransferCommand command) {
         try (LogContext.Scope ignored = LogContext.withTag("step", "LIMIT_GATE")) {
             limits.checkWithinLimit(command.sourceWalletId(), command.amount());
+            LOGGER.debug("Ingress gate passed: amount {} is within the daily limit of wallet {}",
+                    command.amount().amount().toPlainString(), command.sourceWalletId());
         } catch (BusinessRuleException e) {
             if (e.errorCode() == ErrorCode.DAILY_LIMIT_EXCEEDED) {
                 metrics.recordGateRejection(Flow.P2P_TRANSFER);
@@ -125,18 +131,24 @@ public class TransferService {
         if (!transactions.insertIfAbsent(pending)) {
             Transaction existing = transactions.findByIdempotencyKey(sourceId, idempotencyKey)
                     .orElseThrow(ResourceNotFoundException::new);
+            LOGGER.debug("Concurrent duplicate: transaction {} already holds this idempotency key", existing.transactionId());
             return replay(existing, requestHash);
         }
+        LOGGER.debug("Both wallets are customer wallets; pending transfer transaction {} inserted", pending.transactionId());
 
         // Both wallets locked by ONE statement in ascending wallet_id order: no lock cycle is possible.
         try (LogContext.Scope ignored = LogContext.withTag("step", "BALANCE_LOCK")) {
             List<Wallet> locked = wallets.findAllByIdForUpdate(List.of(sourceId, targetId));
             Wallet source = find(locked, sourceId).debit(amount);
             Wallet target = find(locked, targetId).credit(amount);
+            LOGGER.debug("Wallets locked in ascending id order; balances after the transfer: source {} -> {}, target {} -> {}",
+                    sourceId, source.balance().amount().toPlainString(), targetId,
+                    target.balance().amount().toPlainString());
 
             // Authoritative limit decision, serialized by the source wallet row lock held above.
             try (LogContext.Scope limitScope = LogContext.withTag("step", "LIMIT_COMMIT")) {
                 LimitReservation reservation = limits.commit(sourceId, amount);
+                LOGGER.debug("Daily limit committed in Redis (reservation {})", reservation);
                 registerCompensation(reservation);
             }
 

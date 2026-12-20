@@ -35,7 +35,13 @@ public class OutboxService {
     }
 
     public List<ClaimedOutboxEvent> claimBatch() {
-        return transactionTemplate.execute(status -> store.claimBatch(settings.batchSize(), settings.lease()));
+        List<ClaimedOutboxEvent> batch =
+                transactionTemplate.execute(status -> store.claimBatch(settings.batchSize(), settings.lease()));
+        if (batch != null && !batch.isEmpty()) {
+            // Only non-empty claims are logged: the sweeper polls every 100 ms.
+            LOGGER.debug("Outbox claim: {} event(s) leased for {}", batch.size(), settings.lease());
+        }
+        return batch;
     }
 
     public boolean markPublished(UUID eventId) {
