@@ -57,4 +57,72 @@ class TransactionHistoryApiIntegrationTest extends AbstractTransferIntegrationTe
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(getAs(tokenOfWallet(alice), "/api/v1/transactions?page=-1").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
+
+    private java.time.Instant createdAtOf(String transactionId) {
+        return jdbc.queryForObject("SELECT created_at FROM transactions WHERE transaction_id = ?::uuid",
+                java.sql.Timestamp.class, transactionId).toInstant();
+    }
+
+    @Test
+    void dateRangeIsInclusiveOnBothBoundsAndKeepsPagingAndTotals() {
+        UUID alice = fundedWallet("100");
+        UUID bob = fundedWallet("0");
+        String txId = transfer(alice, bob, "5", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        java.time.Instant at = createdAtOf(txId);
+        String token = tokenOfWallet(alice);
+
+        JsonNode exact = getAs(token, "/api/v1/transactions?from=" + at + "&to=" + at).getBody();
+        JsonNode fromOnly = getAs(token, "/api/v1/transactions?from=" + at).getBody();
+        JsonNode toOnly = getAs(token, "/api/v1/transactions?to=" + at).getBody();
+        JsonNode after = getAs(token, "/api/v1/transactions?from=" + at.plusSeconds(1)).getBody();
+        JsonNode before = getAs(token, "/api/v1/transactions?to=" + at.minusSeconds(60 * 60 * 24 * 365)).getBody();
+
+        assertThat(exact.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(exact.path("items").get(0).path("transactionId").asText()).isEqualTo(txId);
+        assertThat(fromOnly.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(toOnly.path("totalElements").asInt()).isEqualTo(2);
+        assertThat(after.path("totalElements").asInt()).isZero();
+        assertThat(before.path("totalElements").asInt()).isZero();
+        JsonNode paged = getAs(token, "/api/v1/transactions?to=" + at + "&size=1&page=1").getBody();
+        assertThat(paged.path("totalPages").asInt()).isEqualTo(2);
+        assertThat(paged.path("items")).hasSize(1);
+        assertThat(paged.path("items").get(0).path("direction").asText()).isEqualTo("SYSTEM_CREDIT");
+    }
+
+    @Test
+    void typeAndStatusFiltersCombineWithTheWalletConditionAndEachOther() {
+        UUID alice = fundedWallet("100");
+        UUID bob = fundedWallet("0");
+        transfer(alice, bob, "5", UUID.randomUUID().toString());
+        String token = tokenOfWallet(alice);
+
+        JsonNode transfers = getAs(token, "/api/v1/transactions?type=TRANSFER").getBody();
+        JsonNode deposits = getAs(token, "/api/v1/transactions?type=DEPOSIT").getBody();
+        JsonNode reversals = getAs(token, "/api/v1/transactions?type=REVERSAL").getBody();
+        JsonNode pendingTransfers = getAs(token, "/api/v1/transactions?type=TRANSFER&status=PENDING").getBody();
+        JsonNode failed = getAs(token, "/api/v1/transactions?status=FAILED").getBody();
+        JsonNode bobTransfers = getAs(tokenOfWallet(bob), "/api/v1/transactions?type=TRANSFER").getBody();
+
+        assertThat(transfers.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(transfers.path("items").get(0).path("transactionType").asText()).isEqualTo("TRANSFER");
+        assertThat(deposits.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(deposits.path("items").get(0).path("direction").asText()).isEqualTo("SYSTEM_CREDIT");
+        assertThat(reversals.path("totalElements").asInt()).isZero();
+        assertThat(pendingTransfers.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(failed.path("totalElements").asInt()).isZero();
+        assertThat(bobTransfers.path("totalElements").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void invalidRangeAndMalformedFiltersAre400() {
+        String token = tokenOfWallet(fundedWallet("0"));
+
+        ResponseEntity<JsonNode> reversed = getAs(token,
+                "/api/v1/transactions?from=2026-12-31T00:00:00Z&to=2026-12-01T00:00:00Z");
+        assertThat(reversed.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(reversed.getBody().path("errors").has("from")).isTrue();
+        assertThat(getAs(token, "/api/v1/transactions?from=yesterday").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(getAs(token, "/api/v1/transactions?type=REFUND").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(getAs(token, "/api/v1/transactions?status=DONE").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
 }

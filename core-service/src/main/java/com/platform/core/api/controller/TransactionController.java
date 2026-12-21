@@ -4,6 +4,8 @@ import com.platform.core.api.dto.PageResponse;
 import com.platform.core.api.dto.TransactionHistoryItemResponse;
 import com.platform.core.api.dto.TransactionResponse;
 import com.platform.core.api.security.CurrentUser;
+import com.platform.core.domain.TransactionStatus;
+import com.platform.core.domain.TransactionType;
 import com.platform.core.service.TransactionHistoryService;
 import com.platform.core.service.TransactionQueryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @RestController
@@ -45,18 +48,33 @@ public class TransactionController {
                     Each item has a `direction`: `OUTGOING` (you sent), `INCOMING` (you received from a user) or `SYSTEM_CREDIT` \
                     (platform credit such as the welcome balance, with `counterparty` null), plus the counterparty's phone number and name.
 
+                    Optional filters (combinable, all applied together): `from` / `to` (inclusive ISO-8601 instants on the creation time; `from` after `to` is a `400`), \
+                    `type` (DEPOSIT, TRANSFER, REVERSAL) and `status` (PENDING, COMPLETED, FAILED). Totals and pages describe the filtered result.
+
                     Paging is offset based (`page` from 0, `size` 1 to 100). Cursor pagination is planned.""")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "A page of history items. `totalElements` and `totalPages` describe the whole history."),
-            @ApiResponse(responseCode = "400", description = "`page` is negative or `size` is outside 1..100 (the `errors` map names the parameter), or a parameter is not a number."),
+            @ApiResponse(responseCode = "400", description = "`page` is negative or `size` is outside 1..100, `from` is after `to` (the `errors` map names the parameter), or a parameter is malformed (not a number, not an ISO-8601 instant, unknown `type` or `status`)."),
             @ApiResponse(responseCode = "404", description = "`RESOURCE_NOT_FOUND`: the caller has no wallet.")})
     @GetMapping
     public PageResponse<TransactionHistoryItemResponse> list(@AuthenticationPrincipal Jwt jwt,
             @Parameter(description = "Zero-based page index.", example = "0", schema = @Schema(minimum = "0", defaultValue = "0"))
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Items per page, 1 to 100.", example = "20", schema = @Schema(minimum = "1", maximum = "100", defaultValue = "20"))
-            @RequestParam(defaultValue = "20") int size) {
-        return PageResponse.from(historyService.list(CurrentUser.id(jwt), page, size),
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Only transactions created at or after this instant (inclusive), ISO-8601, for example `2026-12-01T00:00:00Z`. Must not be after `to`.",
+                    example = "2026-12-01T00:00:00Z")
+            @RequestParam(required = false) Instant from,
+            @Parameter(description = "Only transactions created at or before this instant (inclusive), ISO-8601, for example `2026-12-31T23:59:59Z`.",
+                    example = "2026-12-31T23:59:59Z")
+            @RequestParam(required = false) Instant to,
+            @Parameter(description = "Only this kind of transaction. Omit for every kind.", example = "TRANSFER",
+                    schema = @Schema(allowableValues = {"DEPOSIT", "TRANSFER", "REVERSAL"}))
+            @RequestParam(required = false) TransactionType type,
+            @Parameter(description = "Only transactions in this settlement status. Omit for every status.", example = "COMPLETED",
+                    schema = @Schema(allowableValues = {"PENDING", "COMPLETED", "FAILED"}))
+            @RequestParam(required = false) TransactionStatus status) {
+        return PageResponse.from(historyService.list(CurrentUser.id(jwt), from, to, type, status, page, size),
                 TransactionHistoryItemResponse::from);
     }
 

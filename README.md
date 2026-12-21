@@ -67,7 +67,7 @@ All endpoints except `/api/v1/auth/**` need `Authorization: Bearer <token>`. Err
 | `GET /api/v1/users/me`, `GET /api/v1/users/search?phone=` | n/a | `200` | `401`, `404` naming the phone |
 | `GET /api/v1/wallets/me` | n/a | `200` | `404` |
 | `POST /api/v1/transfers` | `Idempotency-Key` | `201`, `200` replay | `404`, `409`, `422` (`INSUFFICIENT_FUNDS`, `SELF_TRANSFER_NOT_ALLOWED`) |
-| `GET /api/v1/transactions?page&size` | n/a | `200` page | `400` (size above 100) |
+| `GET /api/v1/transactions?page&size&from&to&type&status` | n/a | `200` page; optional filters `from`/`to` (inclusive ISO-8601 instants), `type`, `status` | `400` (size above 100, `from` after `to`, malformed filter) |
 | `GET /api/v1/transactions/{id}` | n/a | `200` | `404` |
 | `POST /api/v1/payment-requests` | `Idempotency-Key` | `201`, `200` replay | `404`, `409`, `422 SELF_TRANSFER_NOT_ALLOWED` |
 | `GET /api/v1/payment-requests?page&size&role&status` | n/a | `200` page | `400` |

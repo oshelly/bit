@@ -127,6 +127,7 @@ Status: Slices 3 and 4 complete (payment requests, paginated transaction history
 | `PaymentRequestRole` | domain | Enum `INCOMING`, `OUTGOING`, `ALL` (list filter) | none |
 | `TransactionDirection` | domain | Enum `INCOMING`, `OUTGOING`, `SYSTEM_CREDIT`; pure rule `of(callerIsSource, sourceIsFundingWallet)` | none |
 | `TransactionHistoryItem`, `PageResult<T>` | domain | History line with counterparty (null for `SYSTEM_CREDIT`) and a zero-based page with `totalPages()` | `Money`, `PhoneNumber` |
+| `TransactionHistoryFilter` | domain | Record of the optional history criteria `(from, to, type, status)`; `of(...)` rejects `from` after `to` with `InvalidRequestException.field("from", ...)` (equal bounds are allowed); `none()` | `InvalidRequestException`, `TransactionType`, `TransactionStatus` |
 
 ### 2.2 `com.platform.core.domain.exception`
 | Class | Layer | Single Responsibility | Key Dependencies |
@@ -148,7 +149,7 @@ Status: Slices 3 and 4 complete (payment requests, paginated transaction history
 | `PasswordHasher` | domain port | `hash`, `matches`, `matchesAgainstDummy` (equal hashing work for an unknown account) | none |
 | `TokenIssuer` | domain port | `issue(userId)` returns an `IssuedToken` | `IssuedToken` |
 | `WalletStore` | domain port | Insert-if-absent (one wallet per user), find by user or id, type-only lookup, `FOR UPDATE` load, ordered multi-wallet lock (`findAllByIdForUpdate`), save balance, atomic funding debit | `Wallet`, `Money`, `WalletType` |
-| `TransactionStore` | domain port | `insertIfAbsent` on `(initiator_wallet_id, idempotency_key)` (also stores `reverses_transaction_id`), lookup by key, lookup by id, `markCompletedIfPending`, `markFailedIfPending` (state-machine guarded `UPDATE`s), `findHistory(walletId, page, size)` (paginated, counterparty resolved) | `Transaction` |
+| `TransactionStore` | domain port | `insertIfAbsent` on `(initiator_wallet_id, idempotency_key)` (also stores `reverses_transaction_id`), lookup by key, lookup by id, `markCompletedIfPending`, `markFailedIfPending` (state-machine guarded `UPDATE`s), `findHistory(walletId, filter, page, size)` (paginated, filtered by `TransactionHistoryFilter`, counterparty resolved) | `Transaction` |
 | `LedgerStore` | domain port | Append one ledger entry with its `balance_after` | `LedgerEntryDraft`, `Money` |
 | `OutboxStore` | domain port | Append an event; `claimBatch` (lease, `SKIP LOCKED`), `markPublished`, `recordFailure` (backoff or `DEAD`), `countPending` | `OutboxEvent`, `ClaimedOutboxEvent`, `OutboxRetryPolicy`, `OutboxStatus` |
 | `PaymentRequestStore` | domain port | `insertIfAbsent` on `(requester_id, idempotency_key)`, `findByIdempotencyKey`, `findByIdForUpdate` (`FOR UPDATE`), guarded `markAccepted` / `markRejected` (`WHERE status = 'PENDING'`), `findPage(user, role, status, page, size)` | `PaymentRequest`, `PageResult` |
@@ -165,7 +166,7 @@ Status: Slices 3 and 4 complete (payment requests, paginated transaction history
 | `TransferExecutor` | service | Package-private money movement shared by `TransferService` and `PaymentRequestService`; MUST run inside an open DB transaction: customer-wallet checks, idempotent `INSERT`, ordered wallet lock (one statement), `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, balances, zero-sum ledger pair, outbox `TRANSFER_CREATED`; `replay(existing, hash)` returns the stored result or `409` | `WalletStore`, `TransactionStore`, `LedgerStore`, `OutboxStore`, `LogContext` |
 | `PaymentRequestService` | service | `create` (key, amount, phone and note validation; payer by phone 404; self 422; replay or 409 by SHA-256 hash), `list` (caller only, role and status filters, page 0.. and size 1..100), `accept` and `reject` (one transaction: `FOR UPDATE` on the request row, payer check 403, state machine; accept runs `TransferExecutor` payer to requester under the key `payment-request:<requestId>`, links `transaction_id`, `ACCEPTED`; replay by state) | `UserStore`, `WalletStore`, `PaymentRequestStore`, `TransferExecutor`, `TransactionTemplate`, `DomainMetrics`, `LogContext` |
 | `PaymentRequestResult`, `PaymentRequestOperation`, `Paging` | service | Result record `(request, replayed)`, metric tag enum `CREATE`/`ACCEPT`/`REJECT`/`LIST`, and the shared `page >= 0`, `1 <= size <= 100` validation | `PaymentRequest` |
-| `TransactionHistoryService` | service | `list(callerUserId, page, size)`: derives the caller's own wallet (404 if none) and reads `TransactionStore.findHistory`; the wallet never comes from input | `WalletStore`, `TransactionStore`, `Paging` |
+| `TransactionHistoryService` | service | `list(callerUserId, from, to, type, status, page, size)`: validates paging, builds and validates the `TransactionHistoryFilter` (400 before any query), derives the caller's own wallet (404 if none) and reads `TransactionStore.findHistory`; the wallet never comes from input | `WalletStore`, `TransactionStore`, `Paging` |
 | `OutboxService` | service | Short transactions around outbox rows: `claimBatch`, `markPublished`, `recordFailure`, gauge refresh. Never performs Kafka I/O | `OutboxStore`, `OutboxSettings`, `TransactionTemplate`, `DomainMetrics` |
 | `SettlementService` | service | `settle(transactionId)`: accepted ---> `UPDATE ... WHERE status = 'PENDING'`; rejected transfer ---> one DB transaction with ordered wallet locks, `FAILED` original, `COMPLETED` `REVERSAL` and two compensating ledger entries, or `REVERSAL_BLOCKED` when the recipient cannot cover it; rejected deposit ---> `REVERSAL_BLOCKED`. Never refunds the Redis daily limit | `TransactionStore`, `WalletStore`, `LedgerStore`, `SettlementPolicy`, `TransactionTemplate`, `DomainMetrics` |
 | `AcceptAllSettlementPolicy` | service | Default `SettlementPolicy` bean that accepts every settlement (tests override it with `@Primary`) | `SettlementPolicy` |
@@ -206,7 +207,7 @@ Status: Slices 3 and 4 complete (payment requests, paginated transaction history
 | `TransferController` | api | `POST /api/v1/transfers` `{recipientPhoneNumber, amount, currency?}`; reads `Idempotency-Key` and the caller from the JWT, currency defaults to ILS, 201 or 200 on replay | `TransferService`, `Money`, `CurrentUser` |
 | `TransferRequest`, `TransferResponse` | api.dto | Request `(recipientPhoneNumber, amount, currency?)` and response records | `Transaction` |
 | `HttpDebugLoggingFilter` | api | Development aid, active only while `com.platform.core` is `DEBUG`: logs request method, URI, `Idempotency-Key`, body, then response status, duration and body (truncated at 2,000 chars, actuator and API-doc paths skipped) with `TID`/`SID` from the MDC; runs right after `CorrelationFilter`; bodies under `/api/v1/auth/` and `/api/v1/users/` are logged as `<redacted>` and `phone=` in query strings as `<masked>` | `OncePerRequestFilter` |
-| `TransactionController` | api | `GET /api/v1/transactions?page| `TransactionController` | api | `GET /api/v1/transactions/{transactionId}` for the caller | `TransactionQueryService`, `CurrentUser` |size` (history of the caller's wallet, default `0` and `20`) and `GET /api/v1/transactions/{transactionId}` | `TransactionHistoryService`, `TransactionQueryService`, `CurrentUser` |
+| `TransactionController` | api | `GET /api/v1/transactions` (history of the caller's wallet; query `page` default 0, `size` default 20, optional `from`, `to` (ISO-8601 `Instant`), `type`, `status`) and `GET /api/v1/transactions/{transactionId}` | `TransactionHistoryService`, `TransactionQueryService`, `CurrentUser` |
 | `PaymentRequestController` | api | `POST /api/v1/payment-requests` (201, 200 replay), `GET` (page, size, `role`, `status`), `POST /{id}/accept` (needs `Idempotency-Key`), `POST /{id}/reject`; the caller is always the JWT user | `PaymentRequestService`, `Money`, `CurrentUser` |
 | `CreatePaymentRequestRequest`, `PaymentRequestResponse`, `PageResponse<T>`, `TransactionHistoryItemResponse` | api.dto | Create body `(payerPhoneNumber, amount, currency?, note?)`, request view with `transactionId`, generic page `(items, page, size, totalElements, totalPages)`, history line with a nullable `counterparty (phoneNumber, fullName)` | domain records |
 | `TransactionResponse` | api | Transaction view: type, status, wallets, amount, `failureReason`, `reversesTransactionId` | `Transaction` |
@@ -295,7 +296,8 @@ Status: Slices 3 and 4 complete (payment requests, paginated transaction history
 | `RejectingSettlementPolicy`, `SettlementTestConfig` | `@Primary` test policy that rejects chosen transactions or recipient wallets |
 | `PaymentRequestServiceTest` | Fast, mocked ports (22 cases): create, payer 404 naming the phone, self request 422, replay 200, payload mismatch 409, concurrent duplicate insert, validation; accept moves money atomically (zero-sum ledger, outbox, linked transaction), request row locked before wallets, only the payer (403), replay without a second transfer, rejected gives 422 `INVALID_STATE_TRANSITION`, insufficient funds leaves it `PENDING`, key required; reject (payer only, idempotent, accepted gives 422); list scoping, filters, bad paging |
 | `PaymentRequestStatusTest`, `TransactionDirectionTest` | State machine and the `INVALID_STATE_TRANSITION` error; direction rule and `PageResult.totalPages` |
-| `TransactionHistoryServiceTest` | History of the caller's own wallet only, no wallet 404, paging bounds checked before any query |
+| `TransactionHistoryFilterTest` | Every criterion optional, valid range kept, single bound, equal bounds accepted, `from` after `to` names the `from` field |
+| `TransactionHistoryServiceTest` | History of the caller's own wallet only, no wallet 404, paging bounds checked before any query, date range, type and status passed to the store as one `TransactionHistoryFilter` (each alone, all together, equal bounds), `from` after `to` is a 400 and nothing is queried |
 | `PaymentRequestApiIntegrationTest`, `TransactionHistoryApiIntegrationTest` | Run and GREEN in `mvn verify` (Docker): HTTP and PostgreSQL behavior of the lifecycle, 8 concurrent accepts produce one transfer, insufficient funds keeps `PENDING`, role and status filters, history direction, counterparty, `SYSTEM_CREDIT`, paging |
 
 ---
@@ -472,13 +474,14 @@ POST /api/v1/payment-requests/{requestId}/reject
 
 ### 3.10 Transaction History
 ```text
-GET /api/v1/transactions?page=0&size=20   Bearer token required
-  ---> TransactionController.list ---> TransactionHistoryService.list(callerUserId, page, size)
-       Paging.require (400)  ---> WalletStore.findByUserId(caller) (404)   the wallet is never taken from input
+GET /api/v1/transactions?page=0&size=20&from=&to=&type=&status=   Bearer token required (from, to, type and status are optional)
+  ---> TransactionController.list ---> TransactionHistoryService.list(callerUserId, from, to, type, status, page, size)
+       Paging.require (400) ---> TransactionHistoryFilter.of (from after to: 400, equal bounds allowed) ---> WalletStore.findByUserId(caller) (404)   the wallet is never taken from input
        TransactionStore.findHistory(walletId, page, size) ---> TransactionStoreAdapter
             FROM transactions t JOIN wallets sw ON sw.wallet_id = t.source_wallet_id
             LEFT JOIN wallets cw ON cw.wallet_id = (the other side of the transaction) LEFT JOIN users cu ON cu.user_id = cw.user_id
-            WHERE t.source_wallet_id = :w OR t.target_wallet_id = :w ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT/OFFSET
+            WHERE (t.source_wallet_id = :w OR t.target_wallet_id = :w) [AND t.created_at >= :from] [AND t.created_at <= :to] [AND t.transaction_type = :type] [AND t.status = :status]
+            ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT/OFFSET   (the same WHERE feeds the COUNT(*), so totals describe the filtered result)
             (indexes idx_transactions_source_created and idx_transactions_target_created, combined by a BitmapOr)
             direction = TransactionDirection.of(source == caller wallet, source wallet is SYSTEM_FUNDING)
   <--- 200 {items: [{transactionId, occurredAt, amount, currency, transactionType, direction, status,

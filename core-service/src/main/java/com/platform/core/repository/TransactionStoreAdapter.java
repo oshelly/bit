@@ -4,6 +4,7 @@ import com.platform.core.domain.Money;
 import com.platform.core.domain.PageResult;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.TransactionDirection;
+import com.platform.core.domain.TransactionHistoryFilter;
 import com.platform.core.domain.TransactionHistoryItem;
 import com.platform.core.domain.WalletType;
 import com.platform.core.domain.Transaction;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -81,10 +83,34 @@ public class TransactionStoreAdapter implements TransactionStore {
     }
 
     @Override
-    public PageResult<TransactionHistoryItem> findHistory(UUID walletId, int page, int size) {
-        Long total = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM transactions WHERE source_wallet_id = ? OR target_wallet_id = ?", Long.class,
-                walletId, walletId);
+    public PageResult<TransactionHistoryItem> findHistory(UUID walletId, TransactionHistoryFilter filter, int page,
+                                                          int size) {
+        // The wallet condition is parenthesized so the optional AND criteria constrain both sides of the OR.
+        StringBuilder where = new StringBuilder("(t.source_wallet_id = ? OR t.target_wallet_id = ?)");
+        List<Object> criteria = new ArrayList<>(List.of(walletId, walletId));
+        if (filter.from() != null) {
+            where.append(" AND t.created_at >= ?");
+            criteria.add(java.sql.Timestamp.from(filter.from()));
+        }
+        if (filter.to() != null) {
+            where.append(" AND t.created_at <= ?");
+            criteria.add(java.sql.Timestamp.from(filter.to()));
+        }
+        if (filter.type() != null) {
+            where.append(" AND t.transaction_type = ?");
+            criteria.add(filter.type().name());
+        }
+        if (filter.status() != null) {
+            where.append(" AND t.status = ?");
+            criteria.add(filter.status().name());
+        }
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM transactions t WHERE " + where, Long.class,
+                criteria.toArray());
+        List<Object> args = new ArrayList<>();
+        args.add(walletId);
+        args.addAll(criteria);
+        args.add(size);
+        args.add((long) page * size);
         List<TransactionHistoryItem> items = jdbc.query(
                 "SELECT t.transaction_id, t.created_at, t.amount, t.currency, t.transaction_type, t.status, "
                         + "t.source_wallet_id, sw.wallet_type AS source_type, cu.phone_number, cu.full_name "
@@ -93,7 +119,7 @@ public class TransactionStoreAdapter implements TransactionStore {
                         + "LEFT JOIN wallets cw ON cw.wallet_id = "
                         + "  CASE WHEN t.source_wallet_id = ? THEN t.target_wallet_id ELSE t.source_wallet_id END "
                         + "LEFT JOIN users cu ON cu.user_id = cw.user_id "
-                        + "WHERE t.source_wallet_id = ? OR t.target_wallet_id = ? "
+                        + "WHERE " + where + " "
                         + "ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT ? OFFSET ?",
                 (rs, rowNum) -> {
                     boolean outgoing = walletId.equals(rs.getObject("source_wallet_id", UUID.class));
@@ -109,7 +135,7 @@ public class TransactionStoreAdapter implements TransactionStore {
                             phone == null ? null : PhoneNumber.of(phone),
                             rs.getString("full_name"));
                 },
-                walletId, walletId, walletId, size, (long) page * size);
+                args.toArray());
         return new PageResult<>(items, page, size, total == null ? 0 : total);
     }
 }

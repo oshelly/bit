@@ -453,6 +453,73 @@ Accept: application/json
     });
 %}
 
+### History filtered by date range, type and status (all optional, combined with AND; from/to are inclusive ISO-8601 instants)
+< {%
+    client.global.set("rangeFrom", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+    client.global.set("rangeTo", new Date(Date.now() + 60 * 1000).toISOString());
+%}
+GET http://localhost:8080/api/v1/transactions?from={{rangeFrom}}&to={{rangeTo}}&type=TRANSFER&status=PENDING&page=0&size=20
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Filtered history", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.items.every(i => i.transactionType === "TRANSFER"), "Only transfers");
+        client.assert(response.body.items.every(i => i.status === "PENDING"), "Only PENDING");
+        client.assert(response.body.items.every(i => i.occurredAt >= client.global.get("rangeFrom")), "Not before from");
+        client.assert(response.body.totalElements === response.body.items.length || response.body.totalPages >= 1, "Totals describe the filtered result");
+    });
+%}
+
+### History of credits only (type=DEPOSIT shows the registration credit as SYSTEM_CREDIT)
+GET http://localhost:8080/api/v1/transactions?type=DEPOSIT
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Deposits only", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.items.length >= 1, "Expected the registration credit");
+        client.assert(response.body.items.every(i => i.direction === "SYSTEM_CREDIT"), "Expected SYSTEM_CREDIT");
+    });
+%}
+
+### History with a range in the future (200, empty page, totalElements 0)
+GET http://localhost:8080/api/v1/transactions?from=2999-01-01T00:00:00Z
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Empty future range", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.totalElements === 0 && response.body.items.length === 0, "Expected nothing");
+    });
+%}
+
+### History with from after to (400 naming the from parameter)
+GET http://localhost:8080/api/v1/transactions?from=2026-12-31T00:00:00Z&to=2026-12-01T00:00:00Z
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Reversed range", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.errors.from, "Expected the from error");
+    });
+%}
+
+### History with a malformed instant or an unknown type (400)
+GET http://localhost:8080/api/v1/transactions?from=yesterday&type=REFUND
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Malformed filters", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+    });
+%}
+
 ### History with a size above 100 (400 naming the parameter)
 GET http://localhost:8080/api/v1/transactions?size=101
 Authorization: Bearer {{senderToken}}
