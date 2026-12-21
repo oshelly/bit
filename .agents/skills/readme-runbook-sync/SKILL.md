@@ -17,7 +17,7 @@ description: Keeps README.md, the runbook and decision record of the project, co
 7. **Important Design & Security Decisions:** double-entry zero-sum ledger, ordered row locks, idempotency model, transactional outbox, JWT and BCrypt choices, ownership rules, no personal data in logs. One line of "why" each, pointing to the `DESIGN.md` section.
 8. **Assumptions:** single currency, simulated settlement, no KYC, development defaults, and any other premise the code relies on.
 9. **Known Limitations:** gaps that exist today and their impact. Never hide a limitation that a reviewer could discover.
-10. **What Should Improve (TBD):** not implemented, listed as `TBD`. It MUST explicitly include: TLS/SSL termination, SMS OTP, Refresh Token Rotation, Redis Velocity/Rate Limiting, and Cursor Pagination. Add new items as they appear.
+10. **What Should Improve (TBD):** not implemented, listed as `TBD`. It MUST explicitly include: TLS/SSL termination, SMS OTP, Refresh Token Rotation, Redis Velocity/Rate Limiting, Cursor Pagination, and the two architecture items below. Add new items as they appear.
 
 ## Rules
 - Write clean English only. No emojis, no marketing language.
@@ -25,3 +25,8 @@ description: Keeps README.md, the runbook and decision record of the project, co
 - When code changes behavior, update the README in the same milestone; a stale README is a failed milestone.
 - Do not duplicate `ARCHITECTURE.md` or `DESIGN.md`; summarize and link.
 - If a section would be empty, write `None.` rather than omitting it.
+
+## Required architecture bullets under "What Should Improve (TBD)"
+`README.md` section 9 and `DESIGN.md` (its "What Should Improve (TBD)" section) MUST each contain these two bullets, kept in sync:
+- **Microservices Decomposition with Database-per-Service:** Evolve the current Modular Monolith into independently deployable bounded-context microservices (**Identity & User Service**, **Wallet & Core Ledger Service**, **Payment Requests Service**, and **Notifications Service**), where each microservice owns its own isolated database schema (strictly no shared tables or cross-service joins) and coordinates cross-service workflows asynchronously via domain events over Kafka (Saga pattern) instead of distributed 2PC transactions.
+- **Denormalized Transaction History Read Model (CQRS):** Maintain a dedicated, single-table flattened read projection (`transaction_history_view`) populated asynchronously via Kafka consumers, eliminating multi-table `JOIN` overhead across `transactions`, `wallets`, and `users` and maximizing read throughput at high scale.
