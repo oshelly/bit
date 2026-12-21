@@ -474,3 +474,9 @@ A failure of the credit (for example a database error) rolls back the user and t
 ### 13.5 Verification status
 - Fast unit tests GREEN (213 in `core-service`): `PaymentRequestServiceTest`, `PaymentRequestStatusTest`, `TransactionDirectionTest`, `TransactionHistoryServiceTest`, plus the unchanged `TransferServiceTest` after the `TransferExecutor` extraction.
 - `PaymentRequestApiIntegrationTest` and `TransactionHistoryApiIntegrationTest` (including 8 concurrent accepts producing one transfer) ran GREEN in `mvn verify` (2026-12-21: 368 core-service tests, 0 failures, JaCoCo gate met).
+
+## 14. What Should Improve (TBD)
+
+Not implemented. The full list lives in `README.md` section 9 (TLS/SSL termination, SMS OTP, refresh token rotation, Redis velocity and rate limiting (section 5 above), cursor pagination, payment request expiry, and more). The architectural item below affects the design in this document:
+
+- **Microservices Decomposition (Database-per-Service):** Evolve the current Modular Monolith into independently deployable bounded-context services (**Identity & User Service**, **Wallet & Core Ledger Service**, **Payment Requests Service**, and **Notifications Service**), each owning its isolated database schema and coordinating cross-service workflows asynchronously via domain events over Kafka (Saga pattern) rather than distributed 2PC transactions.

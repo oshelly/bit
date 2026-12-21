@@ -125,3 +125,4 @@ wallets 1---* transactions (initiator, source, target)
 - TBD: **Redis Velocity/Rate Limiting**: per-wallet daily outgoing cap and request rate limits for login and search (`DESIGN.md` section 5).
 - TBD: **Cursor Pagination** (keyset on `created_at, id`) for transaction history and payment requests.
 - TBD: Payment request expiry and per-payer request limits; dead-letter replay tooling; `405` mapping; a real settlement rail.
+- TBD: **Microservices Decomposition (Database-per-Service):** Evolve the current Modular Monolith into independently deployable bounded-context services (**Identity & User Service**, **Wallet & Core Ledger Service**, **Payment Requests Service**, and **Notifications Service**), each owning its isolated database schema and coordinating cross-service workflows asynchronously via domain events over Kafka (Saga pattern) rather than distributed 2PC transactions.
