@@ -85,7 +85,7 @@ public class PaymentRequestService {
             } else {
                 PaymentRequest created = PaymentRequest.pending(requesterId, payer.userId(), amount, cleanNote,
                         idempotencyKey, requestHash);
-                if (    requests.insertIfAbsent(created)) {
+                if (requests.insertIfAbsent(created)) {
                     LOGGER.info("Payment request {} created", created.requestId());
                     result = new PaymentRequestResult(created, false);
                 } else {
