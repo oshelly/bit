@@ -5,37 +5,34 @@
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
         <mxCell id="c1" value="Client / Mobile (HTTPS TLS 1.3 [TBD] | Bearer JWT)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
-          <mxGeometry x="340" y="20" width="380" height="50" as="geometry"/>
+          <mxGeometry x="340" y="20" width="380" height="45" as="geometry"/>
         </mxCell>
         <mxCell id="c2" value="Security &amp; Observability Filters (CorrelationFilter -&gt; HttpDebugLoggingFilter -&gt; JwtAuthFilter)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
-          <mxGeometry x="200" y="100" width="660" height="50" as="geometry"/>
+          <mxGeometry x="200" y="90" width="660" height="45" as="geometry"/>
         </mxCell>
         <mxCell id="c3" value="Auth &amp; Users API&#xa;/auth/register, /login&#xa;/users/me, /search&#xa;/wallets/me" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="200" y="180" width="200" height="80" as="geometry"/>
+          <mxGeometry x="200" y="165" width="200" height="75" as="geometry"/>
         </mxCell>
-        <mxCell id="c4" value="Transfers &amp; History API&#xa;POST /transfers (by Phone)&#xa;GET /transactions (Paged)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="430" y="180" width="200" height="80" as="geometry"/>
+        <mxCell id="c4" value="Transfers &amp; History API&#xa;POST /transfers (by Phone)&#xa;GET /transactions (Filtered &amp; Paged)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="430" y="165" width="200" height="75" as="geometry"/>
         </mxCell>
         <mxCell id="c5" value="Payment Requests API&#xa;POST /payment-requests&#xa;POST /{id}/accept | /reject" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="660" y="180" width="200" height="80" as="geometry"/>
+          <mxGeometry x="660" y="165" width="200" height="75" as="geometry"/>
         </mxCell>
         <mxCell id="c6" value="Domain &amp; Application Core&#xa;Semantic Idempotency (Key + SHA-256) | Deterministic Locks (ORDER BY wallet_id ASC FOR UPDATE)&#xa;Rules: Same-Currency ILS, Balance &gt;= Amount, No Self-Transfer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
-          <mxGeometry x="200" y="290" width="660" height="70" as="geometry"/>
+          <mxGeometry x="200" y="270" width="660" height="65" as="geometry"/>
         </mxCell>
-        <mxCell id="c7" value="PostgreSQL 16 (ACID Ledger)&#xa;users, wallets, payment_requests,&#xa;transactions, ledger_entries (Zero-Sum)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
-          <mxGeometry x="200" y="400" width="300" height="90" as="geometry"/>
+        <mxCell id="c7" value="PostgreSQL 16 (Single ACID Database)&#xa;Auth/Lookup (No Locks): users&#xa;ACID Commit &amp; Row Locks: wallets, payment_requests, transactions, ledger_entries (Zero-Sum) + outbox_events" style="shape=cylinder3;whiteSpace=wrap;html=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="220" y="370" width="620" height="115" as="geometry"/>
         </mxCell>
-        <mxCell id="c8" value="Transactional Outbox&#xa;outbox_events (status=PENDING)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
-          <mxGeometry x="580" y="400" width="280" height="90" as="geometry"/>
-        </mxCell>
-        <mxCell id="c9" value="Outbox Sweeper&#xa;SKIP LOCKED + Lease" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
-          <mxGeometry x="620" y="530" width="200" height="50" as="geometry"/>
+        <mxCell id="c9" value="Outbox Sweeper (@Scheduled)&#xa;Polls outbox_events (SKIP LOCKED + Lease)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="630" y="530" width="240" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="c10" value="Apache Kafka 4.0&#xa;transactions.settlement + DLT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="380" y="530" width="200" height="50" as="geometry"/>
+          <mxGeometry x="390" y="530" width="200" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="c11" value="SettlementConsumer&#xa;PENDING -&gt; COMPLETED / Reversal" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
-          <mxGeometry x="120" y="530" width="220" height="50" as="geometry"/>
+          <mxGeometry x="120" y="530" width="230" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="e1" edge="1" parent="1" source="c1" target="c2"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e2" edge="1" parent="1" source="c2" target="c3"><mxGeometry relative="1" as="geometry"/></mxCell>
@@ -44,44 +41,11 @@
         <mxCell id="e5" edge="1" parent="1" source="c3" target="c6"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e6" edge="1" parent="1" source="c4" target="c6"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e7" edge="1" parent="1" source="c5" target="c6"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="e8" edge="1" parent="1" source="c6" target="c7"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="e9" edge="1" parent="1" source="c6" target="c8"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="e10" edge="1" parent="1" source="c8" target="c9"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="Single ACID Commit" edge="1" parent="1" source="c6" target="c7"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="c7" target="c9"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e11" edge="1" parent="1" source="c9" target="c10"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e12" edge="1" parent="1" source="c10" target="c11"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e13" edge="1" parent="1" source="c11" target="c7"><mxGeometry relative="1" as="geometry"/></mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
-  <diagram id="erd" name="Database ERD">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-        <mxCell id="u" value="users&#xa;---&#xa;PK user_id : UUID&#xa;UQ phone_number : VARCHAR(20)&#xa;full_name : VARCHAR(120)&#xa;password_hash : VARCHAR(255)&#xa;time_zone : VARCHAR(64)&#xa;created_at : TIMESTAMPTZ" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
-          <mxGeometry x="40" y="30" width="240" height="140" as="geometry"/>
-        </mxCell>
-        <mxCell id="w" value="wallets&#xa;---&#xa;PK wallet_id : UUID&#xa;FK,UQ user_id : UUID (Nullable)&#xa;wallet_type : VARCHAR(20)&#xa;currency : CHAR(3) ['ILS']&#xa;balance : NUMERIC(19,4) [&gt;=0]&#xa;version : BIGINT" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
-          <mxGeometry x="380" y="30" width="240" height="140" as="geometry"/>
-        </mxCell>
-        <mxCell id="pr" value="payment_requests&#xa;---&#xa;PK request_id : UUID&#xa;FK requester_id, payer_id : UUID&#xa;amount : NUMERIC(19,4)&#xa;currency : CHAR(3)&#xa;note : VARCHAR(255)&#xa;status : PENDING|ACCEPTED|REJECTED&#xa;FK transaction_id : UUID (Nullable)&#xa;UQ (requester_id, idempotency_key)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="40" y="230" width="260" height="170" as="geometry"/>
-        </mxCell>
-        <mxCell id="tx" value="transactions&#xa;---&#xa;PK transaction_id : UUID&#xa;type : DEPOSIT|TRANSFER|REVERSAL&#xa;status : PENDING|COMPLETED|FAILED&#xa;FK initiator/source/target_wallet_id&#xa;amount : NUMERIC(19,4)&#xa;UQ (initiator_wallet_id, idempotency_key)&#xa;request_hash : VARCHAR(64)&#xa;FK reverses_transaction_id : UUID" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
-          <mxGeometry x="380" y="230" width="270" height="170" as="geometry"/>
-        </mxCell>
-        <mxCell id="le" value="ledger_entries&#xa;---&#xa;PK entry_id : BIGINT&#xa;FK transaction_id : UUID&#xa;FK wallet_id : UUID&#xa;entry_type : DEBIT|CREDIT&#xa;amount : NUMERIC(19,4) [Zero-Sum]&#xa;balance_after : NUMERIC(19,4)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
-          <mxGeometry x="730" y="130" width="240" height="140" as="geometry"/>
-        </mxCell>
-        <mxCell id="ob" value="outbox_events&#xa;---&#xa;PK event_id : UUID&#xa;FK transaction_id : UUID&#xa;event_type : VARCHAR(40)&#xa;payload : JSONB&#xa;status : PENDING|PUBLISHED|DEAD&#xa;locked_until, retry_count, tid" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
-          <mxGeometry x="730" y="310" width="240" height="140" as="geometry"/>
-        </mxCell>
-        <mxCell id="r1" value="1:1" edge="1" parent="1" source="u" target="w"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="r2" value="1:N" edge="1" parent="1" source="u" target="pr"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="r3" value="1:1" edge="1" parent="1" source="pr" target="tx"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="r4" value="1:N" edge="1" parent="1" source="w" target="tx"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="r5" value="1:2" edge="1" parent="1" source="tx" target="le"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="r6" value="1:N" edge="1" parent="1" source="tx" target="ob"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>
