@@ -43,6 +43,12 @@ Every core service, consumer, and relay logs the path it takes, so the decisions
 - **Never log**: secrets, tokens, credentials, passwords, full card numbers, or personal data beyond the identifiers already allowed by `observability-mdc/SKILL.md`. Amounts and wallet or transaction ids are allowed.
 - `INFO` stays reserved for business milestones (committed, replayed, acknowledged), `WARN` for 4xx and recoverable anomalies, `ERROR` for failures that need attention.
 
+## 3a. Zero Empty-Poll Log Spam
+Background schedulers (outbox sweeper, any `@Scheduled` poller) must be completely silent while idle:
+- **SQL**: `SchedulerSqlLogSuppressionFilter` (a Logback `TurboFilter` registered in `logback-spring.xml`) denies `org.hibernate.SQL`, `org.hibernate.orm.jdbc.*`, and `org.springframework.jdbc.core.*` events below `WARN` on threads named `scheduling-*`. HTTP request threads keep full SQL `DEBUG`/`TRACE`. Do not move polling work to a differently named thread pool without a `scheduling-` prefix.
+- **Application logs**: emit `log.debug`/`log.info` only when work was found (for example `claimedEvents > 0`). An empty poll cycle produces zero log lines; `WARN`/`ERROR` for real failures are always allowed.
+- Covered by `SchedulerSqlLogSuppressionFilterTest`. Any new polling loop must follow this rule.
+
 ## 4. Verification
 - A new service, consumer, or relay is not done until its use case has `DEBUG` checkpoints for inputs, outcomes, decisions, and transitions.
 - `mvn test` must stay green; the verbose defaults must not change any behavior.
