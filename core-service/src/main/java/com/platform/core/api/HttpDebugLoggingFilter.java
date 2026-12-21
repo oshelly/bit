@@ -37,6 +37,9 @@ public class HttpDebugLoggingFilter extends OncePerRequestFilter {
     private static final Logger LOGGER = LoggerFactory.getLogger(HttpDebugLoggingFilter.class);
     private static final int MAX_LOGGED_BODY_CHARS = 2000;
     private static final Set<String> SKIPPED_PREFIXES = Set.of("/actuator", "/v3/api-docs", "/swagger-ui");
+    /** Credentials, tokens and personal data (phone numbers, names) travel in these bodies: never logged, even in development. */
+    private static final Set<String> REDACTED_BODY_PREFIXES = Set.of("/api/v1/auth/", "/api/v1/users/");
+    private static final java.util.regex.Pattern PHONE_QUERY = java.util.regex.Pattern.compile("(phone=)[^&]*");
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -53,12 +56,14 @@ public class HttpDebugLoggingFilter extends OncePerRequestFilter {
         CachedBodyRequest cached = new CachedBodyRequest(request);
         ContentCachingResponseWrapper wrapped = new ContentCachingResponseWrapper(response);
         long start = System.nanoTime();
+        boolean redact = REDACTED_BODY_PREFIXES.stream().anyMatch(request.getRequestURI()::startsWith);
         LOGGER.debug("HTTP request: {} {} Idempotency-Key={} body={}", request.getMethod(), describeUri(request),
-                request.getHeader("Idempotency-Key"), printable(cached.body(), cached.charset()));
+                request.getHeader("Idempotency-Key"), redact ? "<redacted>" : printable(cached.body(), cached.charset()));
         try {
             chain.doFilter(cached, wrapped);
             LOGGER.debug("HTTP response: {} {} {} in {} ms body={}", request.getMethod(), describeUri(request),
-                    wrapped.getStatus(), elapsedMillis(start), printable(wrapped.getContentAsByteArray(), charsetOf(wrapped)));
+                    wrapped.getStatus(), elapsedMillis(start),
+                    redact ? "<redacted>" : printable(wrapped.getContentAsByteArray(), charsetOf(wrapped)));
         } catch (ServletException | IOException | RuntimeException e) {
             LOGGER.debug("HTTP request failed: {} {} after {} ms ({})", request.getMethod(), describeUri(request),
                     elapsedMillis(start), e.getClass().getSimpleName());
@@ -70,7 +75,8 @@ public class HttpDebugLoggingFilter extends OncePerRequestFilter {
 
     private static String describeUri(HttpServletRequest request) {
         String query = request.getQueryString();
-        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
+        return query == null ? request.getRequestURI()
+                : request.getRequestURI() + "?" + PHONE_QUERY.matcher(query).replaceAll("$1<masked>");
     }
 
     private static long elapsedMillis(long startNanos) {

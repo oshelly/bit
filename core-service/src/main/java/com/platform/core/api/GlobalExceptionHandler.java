@@ -23,6 +23,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.math.BigDecimal;
 import java.time.temporal.Temporal;
@@ -49,6 +50,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleIllegalArgument(IllegalArgumentException exception) {
         // The message of a raw IllegalArgumentException is never exposed or logged: it may carry internals.
         return badRequest(new InvalidRequestException());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetail> handleNoHandler(NoResourceFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, "Not Found", ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -114,7 +120,7 @@ public class GlobalExceptionHandler {
         if (status == HttpStatus.BAD_REQUEST) {
             return badRequest(errorCode, errorCode.safeMessage(), Map.of());
         }
-        return problem(status, status.getReasonPhrase(), errorCode, exception.detail());
+        return problem(status, status.getReasonPhrase(), errorCode, exception.detail(), exception.logDetail());
     }
 
     @ExceptionHandler(Exception.class)
@@ -203,8 +209,10 @@ public class GlobalExceptionHandler {
             case INVALID_REQUEST, VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED -> HttpStatus.BAD_REQUEST;
             case BUSINESS_RULE_VIOLATION, INSUFFICIENT_FUNDS, DAILY_LIMIT_EXCEEDED, CURRENCY_MISMATCH ->
                     HttpStatus.UNPROCESSABLE_ENTITY;
+            case AUTHENTICATION_FAILED -> HttpStatus.UNAUTHORIZED;
+            case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
             case RESOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case CONFLICT, IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
+            case CONFLICT, IDEMPOTENCY_KEY_REUSED, PHONE_ALREADY_REGISTERED -> HttpStatus.CONFLICT;
             case EXTERNAL_DEPENDENCY_FAILURE -> HttpStatus.BAD_GATEWAY;
             case EXTERNAL_DEPENDENCY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
@@ -217,8 +225,14 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, ErrorCode errorCode, String detail) {
+        return problem(status, title, errorCode, detail, detail);
+    }
+
+    /** {@code logDetail} replaces {@code detail} in the log line when the detail carries personal data. */
+    private ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, ErrorCode errorCode, String detail,
+                                                  String logDetail) {
         if (status.is4xxClientError()) {
-            logClientError(errorCode, detail);
+            logClientError(errorCode, logDetail);
         }
         return ResponseEntity.status(status).body(createProblem(status, title, errorCode, detail));
     }

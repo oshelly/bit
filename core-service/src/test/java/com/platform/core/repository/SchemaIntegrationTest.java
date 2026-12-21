@@ -1,6 +1,7 @@
 package com.platform.core.repository;
 
 import com.platform.core.AbstractIntegrationTest;
+import com.platform.core.UserFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -22,10 +23,7 @@ class SchemaIntegrationTest extends AbstractIntegrationTest {
     private TransactionTemplate tx;
 
     private UUID insertWallet(String balance) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO wallets (wallet_id, customer_id, currency, wallet_type, balance) "
-                + "VALUES (?, ?, 'ILS', 'CUSTOMER', ?)", id, "schema-" + id, new BigDecimal(balance));
-        return id;
+        return UserFixture.insertCustomerWallet(jdbc, balance, "Asia/Jerusalem");
     }
 
     private UUID insertTransaction(UUID wallet, UUID funding, String amount) {
@@ -49,13 +47,12 @@ class SchemaIntegrationTest extends AbstractIntegrationTest {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM wallets WHERE wallet_type = 'SYSTEM_FUNDING'", Integer.class);
         Integer deterministic = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM wallets WHERE wallet_type = 'SYSTEM_FUNDING' "
-                        + "AND wallet_id = ('00000000-0000-0000-0000-' || lpad(to_hex(substring(customer_id from 16)::int), 12, '0'))::uuid",
+                "SELECT COUNT(*) FROM wallets WHERE wallet_type = 'SYSTEM_FUNDING' AND user_id IS NULL "
+                        + "AND wallet_id IN (SELECT ('00000000-0000-0000-0000-' || lpad(to_hex(s), 12, '0'))::uuid "
+                        + "FROM generate_series(0, 15) AS s)",
                 Integer.class);
         assertThat(count).isEqualTo(16);
         assertThat(deterministic).isEqualTo(16);
-        assertThat(jdbc.queryForObject("SELECT customer_id FROM wallets WHERE wallet_id = ?", String.class, FUNDING_0))
-                .isEqualTo("SYSTEM_FUNDING_00");
     }
 
     @Test
@@ -85,28 +82,70 @@ class SchemaIntegrationTest extends AbstractIntegrationTest {
         BigDecimal balance = tx.execute(status -> {
             status.setRollbackOnly();
             UUID id = UUID.randomUUID();
-            jdbc.update("INSERT INTO wallets (wallet_id, customer_id, currency, wallet_type, balance) "
-                    + "VALUES (?, ?, 'ILS', 'SYSTEM_FUNDING', -10)", id, "SYSTEM_FUNDING_test_" + id);
+            jdbc.update("INSERT INTO wallets (wallet_id, currency, wallet_type, balance) "
+                    + "VALUES (?, 'ILS', 'SYSTEM_FUNDING', -10)", id);
             return jdbc.queryForObject("SELECT balance FROM wallets WHERE wallet_id = ?", BigDecimal.class, id);
         });
         assertThat(balance).isEqualByComparingTo("-10");
     }
 
     @Test
-    void walletUniquePerCustomerAndCurrency() {
-        String customer = "dup-" + UUID.randomUUID();
-        jdbc.update("INSERT INTO wallets (wallet_id, customer_id, currency) VALUES (?, ?, 'ILS')",
-                UUID.randomUUID(), customer);
-        assertThatThrownBy(() -> jdbc.update(
-                "INSERT INTO wallets (wallet_id, customer_id, currency) VALUES (?, ?, 'ILS')",
-                UUID.randomUUID(), customer)).isInstanceOf(DataAccessException.class);
+    void walletIsUniquePerUser() {
+        UUID user = UserFixture.insertUser(jdbc);
+        UserFixture.insertWalletFor(jdbc, user, "0", "Asia/Jerusalem");
+        assertThatThrownBy(() -> UserFixture.insertWalletFor(jdbc, user, "0", "Asia/Jerusalem"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void onlyIlsCurrencyIsAllowed() {
+        UUID user = UserFixture.insertUser(jdbc);
         assertThatThrownBy(() -> jdbc.update(
-                "INSERT INTO wallets (wallet_id, customer_id, currency) VALUES (?, ?, 'USD')",
-                UUID.randomUUID(), "usd-" + UUID.randomUUID())).isInstanceOf(DataAccessException.class);
+                "INSERT INTO wallets (wallet_id, user_id, currency) VALUES (?, ?, 'USD')",
+                UUID.randomUUID(), user)).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void customerWalletRequiresAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO wallets (wallet_id, user_id, currency) VALUES (?, NULL, 'ILS')", UUID.randomUUID()))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO wallets (wallet_id, user_id, currency) VALUES (?, ?, 'ILS')",
+                UUID.randomUUID(), UUID.randomUUID())).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void fundingWalletCannotBelongToAUser() {
+        UUID user = UserFixture.insertUser(jdbc);
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO wallets (wallet_id, user_id, currency, wallet_type) VALUES (?, ?, 'ILS', 'SYSTEM_FUNDING')",
+                UUID.randomUUID(), user)).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void usersPhoneIsUniqueAndMustBeStrictE164() {
+        String phone = UserFixture.randomPhone();
+        UserFixture.insertUser(jdbc, phone, "A", "Asia/Jerusalem");
+        assertThatThrownBy(() -> UserFixture.insertUser(jdbc, phone, "B", "Asia/Jerusalem"))
+                .isInstanceOf(DataAccessException.class);
+        for (String bad : new String[] {"0501234567", "+0501234567", "+97250", "972501234567", "+97250123456789012"}) {
+            assertThatThrownBy(() -> UserFixture.insertUser(jdbc, bad, "C", "Asia/Jerusalem"))
+                    .as(bad).isInstanceOf(DataAccessException.class);
+        }
+    }
+
+    @Test
+    void usersRejectBlankNameAndDefaultTimeZoneIsJerusalem() {
+        assertThatThrownBy(() -> UserFixture.insertUser(jdbc, UserFixture.randomPhone(), "   ", "Asia/Jerusalem"))
+                .isInstanceOf(DataAccessException.class);
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (user_id, phone_number, full_name, password_hash) VALUES (?, ?, 'N', 'h')",
+                id, UserFixture.randomPhone());
+        assertThat(jdbc.queryForObject("SELECT time_zone FROM users WHERE user_id = ?", String.class, id))
+                .isEqualTo("Asia/Jerusalem");
+        assertThat(jdbc.queryForObject("SELECT created_at IS NOT NULL FROM users WHERE user_id = ?", Boolean.class, id))
+                .isTrue();
     }
 
     @Test

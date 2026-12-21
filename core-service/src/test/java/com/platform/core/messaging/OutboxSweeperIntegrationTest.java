@@ -59,15 +59,6 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         return jdbc.queryForObject("SELECT status FROM outbox_events WHERE transaction_id = ?::uuid", String.class, transactionId);
     }
 
-    private ResponseEntity<JsonNode> depositWithTid(UUID wallet, String tid) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Idempotency-Key", UUID.randomUUID().toString());
-        headers.set("X-TID", tid);
-        return rest.exchange("/api/v1/wallets/" + wallet + "/deposits", HttpMethod.POST,
-                new HttpEntity<>("{\"amount\":10}", headers), JsonNode.class);
-    }
-
     private double counter(String name, String... tags) {
         Counter counter = meterRegistry.find(name).tags(tags).counter();
         return counter == null ? 0 : counter.count();

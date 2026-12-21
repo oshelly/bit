@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.UUID;
 
-/** Mirrors table {@code wallets} (V1__wallets.sql). Rows are inserted natively; JPA is used to lock and update. */
+/** Mirrors table {@code wallets} (V2__wallets.sql). Rows are inserted natively; JPA is used to lock and update. */
 @Entity
 @Table(name = "wallets")
 public class WalletEntity {
@@ -28,8 +28,8 @@ public class WalletEntity {
     @Column(name = "wallet_id", nullable = false)
     private UUID walletId;
 
-    @Column(name = "customer_id", nullable = false, length = 64)
-    private String customerId;
+    @Column(name = "user_id", updatable = false)
+    private UUID userId;
 
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "currency", nullable = false, length = 3)
@@ -59,7 +59,7 @@ public class WalletEntity {
     }
 
     public Wallet toDomain() {
-        return new Wallet(walletId, customerId, walletType, Money.of(balance, currency), version, createdAt,
+        return new Wallet(walletId, userId, walletType, Money.of(balance, currency), version, createdAt,
                 ZoneId.of(timeZone));
     }
 

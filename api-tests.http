@@ -1,4 +1,7 @@
-### Health & Probes Check
+### Run the requests top to bottom. Registration credits app.wallet.initial-balance (default 1000.0000 ILS) per user.
+### Every /api/v1 endpoint except /api/v1/auth/** needs "Authorization: Bearer <token>".
+
+### Health & Probes Check (public)
 GET http://localhost:8080/actuator/health
 Accept: application/json
 
@@ -9,7 +12,7 @@ Accept: application/json
     });
 %}
 
-### Prometheus Metrics Check
+### Prometheus Metrics Check (public)
 GET http://localhost:8080/actuator/prometheus
 Accept: text/plain
 
@@ -19,7 +22,7 @@ Accept: text/plain
     });
 %}
 
-### Swagger OpenAPI Spec Check
+### Swagger OpenAPI Spec Check (public)
 GET http://localhost:8080/v3/api-docs
 Accept: application/json
 
@@ -29,116 +32,198 @@ Accept: application/json
     });
 %}
 
-### Create wallet (201 on first call, 200 on repeat: natural idempotency)
-POST http://localhost:8080/api/v1/wallets
-Content-Type: application/json
-
-{
-  "customerId": "customer-{{$uuid}}"
-}
-
-> {%
-    client.test("Wallet created", function() {
-        client.assert(response.status === 201, "Expected HTTP 201");
-        client.assert(response.body.currency === "ILS", "Expected ILS wallet");
-        client.assert(response.body.timeZone === "Asia/Jerusalem", "Expected the default time zone");
-        client.assert(parseFloat(response.body.balance) === 0, "Expected zero balance");
-        client.global.set("walletId", response.body.walletId);
-    });
+### Register the SENDER: creates user + wallet + 1000.0000 ILS credit in one transaction (201)
+< {%
+    const digits = String(Math.floor(Math.random() * 90000000) + 10000000);
+    client.global.set("senderPhone", "+9725" + digits);
+    client.global.set("senderLocalPhone", "05" + digits);
 %}
-
-### Create wallet with an explicit IANA time zone (defines the calendar day of the daily limit)
-POST http://localhost:8080/api/v1/wallets
+POST http://localhost:8080/api/v1/auth/register
 Content-Type: application/json
 
 {
-  "customerId": "customer-{{$uuid}}",
+  "phoneNumber": "{{senderLocalPhone}}",
+  "fullName": "Dana Sender",
+  "password": "Sup3r-Secret-pw",
   "timeZone": "America/New_York"
 }
 
 > {%
-    client.test("Wallet created with its own time zone", function() {
+    client.test("Sender registered (local 05 number normalized to E.164)", function() {
         client.assert(response.status === 201, "Expected HTTP 201");
-        client.assert(response.body.timeZone === "America/New_York", "Expected America/New_York");
+        client.assert(response.body.phoneNumber === client.global.get("senderPhone"), "Expected the +972 form");
+        client.assert(response.body.timeZone === "America/New_York", "Expected the requested time zone");
+        client.assert(response.body.currency === "ILS", "Expected an ILS wallet");
+        client.assert(parseFloat(response.body.balance) === 1000, "Expected the 1000.0000 initial credit");
+        client.assert(typeof response.body.token === "string" && response.body.token.length > 20, "Expected a JWT");
+        client.assert(response.body.password === undefined && response.body.passwordHash === undefined, "No secrets in the response");
+        client.global.set("senderToken", response.body.token);
+        client.global.set("senderUserId", response.body.userId);
+        client.global.set("walletId", response.body.walletId);
     });
 %}
 
-### Create wallet with an invalid time zone (400 INVALID_REQUEST naming timeZone)
-POST http://localhost:8080/api/v1/wallets
+### Register the same phone again (409 PHONE_ALREADY_REGISTERED, even in the other format)
+POST http://localhost:8080/api/v1/auth/register
 Content-Type: application/json
 
 {
-  "customerId": "customer-{{$uuid}}",
-  "timeZone": "Mars/Base"
+  "phoneNumber": "{{senderPhone}}",
+  "fullName": "Someone Else",
+  "password": "Sup3r-Secret-pw"
 }
 
 > {%
-    client.test("Invalid time zone rejected", function() {
-        client.assert(response.status === 400, "Expected HTTP 400");
-        client.assert(response.body.errorCode === "INVALID_REQUEST", "Expected INVALID_REQUEST");
-        client.assert(response.body.detail.startsWith("timeZone:"), "Expected the timeZone field to be named");
+    client.test("Duplicate phone rejected", function() {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert(response.body.errorCode === "PHONE_ALREADY_REGISTERED", "Expected PHONE_ALREADY_REGISTERED");
     });
 %}
 
-### Get wallet
-GET http://localhost:8080/api/v1/wallets/{{walletId}}
+### Register with invalid input (400 naming each field, never echoing values)
+POST http://localhost:8080/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "phoneNumber": "12345",
+  "fullName": "Dana",
+  "password": "short"
+}
+
+> {%
+    client.test("Invalid registration rejected", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.detail.startsWith("phoneNumber:"), "Expected the phoneNumber field to be named");
+        client.assert(!JSON.stringify(response.body).includes("12345"), "The raw value must not be echoed");
+    });
+%}
+
+### Register the TARGET user
+< {%
+    const digits = String(Math.floor(Math.random() * 90000000) + 10000000);
+    client.global.set("targetPhone", "+9725" + digits);
+%}
+POST http://localhost:8080/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "phoneNumber": "{{targetPhone}}",
+  "fullName": "Yael Target",
+  "password": "Sup3r-Secret-pw"
+}
+
+> {%
+    client.test("Target registered", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.timeZone === "Asia/Jerusalem", "Expected the default time zone");
+        client.global.set("targetToken", response.body.token);
+        client.global.set("targetWalletId", response.body.walletId);
+    });
+%}
+
+### Login (200 with a fresh token)
+POST http://localhost:8080/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "{{senderPhone}}",
+  "password": "Sup3r-Secret-pw"
+}
+
+> {%
+    client.test("Login succeeds", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(typeof response.body.token === "string", "Expected a token");
+        client.assert(response.body.expiresAt !== undefined, "Expected an expiry");
+        client.global.set("senderToken", response.body.token);
+    });
+%}
+
+### Login with a wrong password (401, identical to an unknown phone)
+POST http://localhost:8080/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "{{senderPhone}}",
+  "password": "not-the-password"
+}
+
+> {%
+    client.test("Bad credentials rejected", function() {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert(response.body.errorCode === "AUTHENTICATION_FAILED", "Expected AUTHENTICATION_FAILED");
+        client.assert(response.body.detail === "Authentication failed.", "Expected the generic message");
+    });
+%}
+
+### Protected endpoint without a token (401 problem+json with errorCode and tid)
+GET http://localhost:8080/api/v1/users/me
 Accept: application/json
 
 > {%
-    client.test("Wallet returned", function() {
+    client.test("Token required", function() {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert(response.body.errorCode === "AUTHENTICATION_FAILED", "Expected AUTHENTICATION_FAILED");
+        client.assert(typeof response.body.tid === "string", "Expected a tid");
+    });
+%}
+
+### My profile
+GET http://localhost:8080/api/v1/users/me
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Profile returned", function() {
         client.assert(response.status === 200, "Expected HTTP 200");
-        client.assert(response.body.walletId === client.global.get("walletId"), "Expected same wallet id");
+        client.assert(response.body.userId === client.global.get("senderUserId"), "Expected my user id");
+        client.assert(response.body.phoneNumber === client.global.get("senderPhone"), "Expected my phone");
+        client.assert(response.body.passwordHash === undefined, "No hash in the profile");
     });
 %}
 
-### Deposit (mandatory Idempotency-Key; 201 first call)
-POST http://localhost:8080/api/v1/wallets/{{walletId}}/deposits
-Content-Type: application/json
-Idempotency-Key: {{$uuid}}
-
-{
-  "amount": 100.50
-}
+### Search a user by phone (200 with userId, fullName, phoneNumber only)
+GET http://localhost:8080/api/v1/users/search?phone={{targetPhone}}
+Authorization: Bearer {{senderToken}}
+Accept: application/json
 
 > {%
-    client.test("Deposit accepted", function() {
-        client.assert(response.status === 201, "Expected HTTP 201");
-        client.assert(response.body.status === "PENDING", "Expected PENDING transaction");
-        client.assert(parseFloat(response.body.amount) === 100.5, "Expected amount 100.50");
-        client.global.set("depositTxId", response.body.transactionId);
+    client.test("User found", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.fullName === "Yael Target", "Expected the target's name");
+        client.assert(Object.keys(response.body).length === 3, "Expected exactly userId, fullName, phoneNumber");
     });
 %}
 
-### Deposit without Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED)
-POST http://localhost:8080/api/v1/wallets/{{walletId}}/deposits
-Content-Type: application/json
-
-{
-  "amount": 10
-}
+### Search an unregistered phone (404 naming the phone number)
+GET http://localhost:8080/api/v1/users/search?phone=%2B972500000000
+Authorization: Bearer {{senderToken}}
+Accept: application/json
 
 > {%
-    client.test("Missing key rejected", function() {
-        client.assert(response.status === 400, "Expected HTTP 400");
-        client.assert(response.body.errorCode === "IDEMPOTENCY_KEY_REQUIRED", "Expected IDEMPOTENCY_KEY_REQUIRED");
+    client.test("Unknown phone", function() {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert(response.body.detail === "User with phone number +972500000000 was not found.", "Expected the phone in the detail");
     });
 %}
 
-### Setup: second wallet (transfer target)
-POST http://localhost:8080/api/v1/wallets
-Content-Type: application/json
-
-{
-  "customerId": "customer-target-{{$uuid}}"
-}
+### My wallet and balance
+GET http://localhost:8080/api/v1/wallets/me
+Authorization: Bearer {{senderToken}}
+Accept: application/json
 
 > {%
-    client.global.set("targetWalletId", response.body.walletId);
+    client.test("Own wallet returned", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.walletId === client.global.get("walletId"), "Expected my wallet id");
+        client.assert(response.body.currency === "ILS", "Expected ILS");
+        client.assert(parseFloat(response.body.balance) === 1000, "Expected 1000 before any transfer");
+    });
 %}
 
-### Transfer (mandatory Idempotency-Key; 201 first call, 200 on identical retry)
-# Requires a funded source wallet: run the deposit request above first.
+### Transfer (mandatory Idempotency-Key; 201 first call, 200 on identical retry; source must be MY wallet)
 POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
@@ -157,8 +242,28 @@ Idempotency-Key: {{$uuid}}
     });
 %}
 
+### Transfer from someone else's wallet (403 ACCESS_DENIED: the target user tries to spend the sender's money)
+POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{targetToken}}
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{targetWalletId}}",
+  "amount": 1
+}
+
+> {%
+    client.test("Ownership enforced", function() {
+        client.assert(response.status === 403, "Expected HTTP 403");
+        client.assert(response.body.errorCode === "ACCESS_DENIED", "Expected ACCESS_DENIED");
+    });
+%}
+
 ### Transfer without Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED)
 POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 
 {
@@ -176,6 +281,7 @@ Content-Type: application/json
 
 ### Transfer above the daily limit of 5,000.0000 ILS (422 DAILY_LIMIT_EXCEEDED)
 POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
@@ -192,8 +298,28 @@ Idempotency-Key: {{$uuid}}
     });
 %}
 
+### Transfer more than the balance (422 INSUFFICIENT_FUNDS)
+POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "sourceWalletId": "{{walletId}}",
+  "targetWalletId": "{{targetWalletId}}",
+  "amount": 2000
+}
+
+> {%
+    client.test("Insufficient funds", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "INSUFFICIENT_FUNDS", "Expected INSUFFICIENT_FUNDS");
+    });
+%}
+
 ### Self transfer (422 BUSINESS_RULE_VIOLATION)
 POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
@@ -210,22 +336,10 @@ Idempotency-Key: {{$uuid}}
     });
 %}
 
-### Settlement check 1: deposit becomes COMPLETED (run the deposit first; resend until COMPLETED, usually under 2 seconds)
+### Settlement check: the transfer becomes COMPLETED (resend until COMPLETED, usually under 2 seconds)
 # The outbox sweeper and the settlement consumer run by default, so PENDING turns into COMPLETED asynchronously.
-GET http://localhost:8080/api/v1/transactions/{{depositTxId}}
-Accept: application/json
-
-> {%
-    client.test("Deposit settled", function() {
-        client.assert(response.status === 200, "Expected HTTP 200");
-        client.assert(["PENDING", "COMPLETED"].includes(response.body.status), "Expected PENDING or COMPLETED");
-        client.assert(response.body.type === "DEPOSIT", "Expected DEPOSIT");
-    });
-%}
-
-### Settlement check 2: transfer becomes COMPLETED (run the transfer first; resend until COMPLETED)
-# FAILED plus a COMPLETED REVERSAL appears only when a SettlementPolicy rejects the transfer (tests only; the default accepts all).
 GET http://localhost:8080/api/v1/transactions/{{transferTxId}}
+Authorization: Bearer {{senderToken}}
 Accept: application/json
 
 > {%
@@ -236,23 +350,52 @@ Accept: application/json
     });
 %}
 
-### Settlement check 3: balances are unchanged by settlement (sender 75.25, recipient 25.25 after the requests above)
-GET http://localhost:8080/api/v1/wallets/{{walletId}}
+### The recipient can read the same transaction
+GET http://localhost:8080/api/v1/transactions/{{transferTxId}}
+Authorization: Bearer {{targetToken}}
+Accept: application/json
+
+> {%
+    client.test("Recipient is a party", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+    });
+%}
+
+### Balances after the transfer: sender 974.75 (1000 - 25.25)
+GET http://localhost:8080/api/v1/wallets/me
+Authorization: Bearer {{senderToken}}
 Accept: application/json
 
 > {%
     client.test("Sender balance", function() {
         client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(parseFloat(response.body.balance) === 974.75, "Expected 974.75");
     });
 %}
 
-### Unknown transaction (404 RESOURCE_NOT_FOUND)
+### Unknown transaction (404 RESOURCE_NOT_FOUND; a transaction of strangers looks identical)
 GET http://localhost:8080/api/v1/transactions/{{$uuid}}
+Authorization: Bearer {{senderToken}}
 Accept: application/json
 
 > {%
     client.test("Unknown transaction", function() {
         client.assert(response.status === 404, "Expected HTTP 404");
         client.assert(response.body.errorCode === "RESOURCE_NOT_FOUND", "Expected RESOURCE_NOT_FOUND");
+    });
+%}
+
+### Removed endpoints: wallets are created only by registration (404)
+POST http://localhost:8080/api/v1/wallets
+Authorization: Bearer {{senderToken}}
+Content-Type: application/json
+
+{
+  "customerId": "x"
+}
+
+> {%
+    client.test("Public wallet creation is gone", function() {
+        client.assert(response.status === 404, "Expected HTTP 404");
     });
 %}

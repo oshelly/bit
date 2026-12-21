@@ -11,6 +11,7 @@ public class MetricsConfig {
     public MeterFilter ignoreHighCardinalityTags() {
         return MeterFilter.ignoreTags(
                 "customer_id",
+                "user_id",
                 "account_id",
                 "transaction_id",
                 "idempotency_key",

@@ -46,13 +46,15 @@ class TransferCompensationSemanticsTest {
 
     private UUID sourceId;
     private UUID targetId;
+    private UUID callerId;
     private final LimitReservation reservation = new LimitReservation("limit:k", 100_000L);
 
     @BeforeEach
     void stubHappyPath() {
-        Wallet source = Wallet.newCustomerWallet("s").credit(Money.ils("100"));
-        Wallet target = Wallet.newCustomerWallet("t");
+        Wallet source = Wallet.newCustomerWallet(java.util.UUID.randomUUID()).credit(Money.ils("100"));
+        Wallet target = Wallet.newCustomerWallet(java.util.UUID.randomUUID());
         sourceId = source.walletId();
+        callerId = source.userId();
         targetId = target.walletId();
         when(wallets.findTypeById(any())).thenReturn(Optional.of(WalletType.CUSTOMER));
         when(transactions.findByIdempotencyKey(any(), any())).thenReturn(Optional.empty());
@@ -90,15 +92,16 @@ class TransferCompensationSemanticsTest {
     }
 
     private void transfer(TransferService service) {
-        service.transfer(sourceId, targetId, Money.ils("10"), "key-1");
+        service.transfer(callerId, sourceId, targetId, Money.ils("10"), "key-1");
     }
 
     @Test
     void gateAndCommitUseTheSourceWalletTimeZone() {
         java.time.ZoneId tokyo = java.time.ZoneId.of("Asia/Tokyo");
-        Wallet source = Wallet.newCustomerWallet("s", tokyo).credit(Money.ils("100"));
-        Wallet target = Wallet.newCustomerWallet("t", java.time.ZoneId.of("America/New_York"));
+        Wallet source = Wallet.newCustomerWallet(java.util.UUID.randomUUID(), tokyo).credit(Money.ils("100"));
+        Wallet target = Wallet.newCustomerWallet(java.util.UUID.randomUUID(), java.time.ZoneId.of("America/New_York"));
         sourceId = source.walletId();
+        callerId = source.userId();
         targetId = target.walletId();
         when(wallets.findById(sourceId)).thenReturn(Optional.of(source));
         when(wallets.findAllByIdForUpdate(any())).thenReturn(List.of(source, target));

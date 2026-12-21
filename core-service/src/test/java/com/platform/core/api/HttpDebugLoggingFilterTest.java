@@ -133,4 +133,52 @@ class HttpDebugLoggingFilterTest {
         assertThat(messages()).hasSize(2);
         assertThat(messages().get(1)).contains("failed");
     }
+
+    @Test
+    void authEndpointBodiesAreRedactedButStillPassedThrough() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String[] seen = new String[1];
+        String secretBody = "{\"phoneNumber\":\"+972501234567\",\"password\":\"Sup3r-Secret-pw\"}";
+
+        filter.doFilter(post("/api/v1/auth/login", secretBody), response,
+                echoing(seen, 200, "{\"token\":\"eyJ.secret.token\"}"));
+
+        assertThat(seen[0]).isEqualTo(secretBody);
+        assertThat(response.getContentAsString()).isEqualTo("{\"token\":\"eyJ.secret.token\"}");
+        assertThat(messages()).hasSize(2);
+        assertThat(messages().get(0)).contains("POST /api/v1/auth/login").contains("<redacted>")
+                .doesNotContain("Sup3r").doesNotContain("501234567");
+        assertThat(messages().get(1)).contains("200").contains("<redacted>").doesNotContain("eyJ");
+    }
+
+    @Test
+    void phoneNumbersInTheQueryStringAreMasked() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/search");
+        request.setQueryString("phone=%2B972501234567");
+
+        filter.doFilter(request, new MockHttpServletResponse(), echoing(new String[1], 200, "{}"));
+
+        assertThat(messages().get(0)).contains("phone=<masked>").doesNotContain("501234567");
+    }
+
+    @Test
+    void theAuthorizationHeaderIsNeverLogged() throws Exception {
+        MockHttpServletRequest request = post("/api/v1/transfers", "{}");
+        request.addHeader("Authorization", "Bearer eyJ.very.secret");
+
+        filter.doFilter(request, new MockHttpServletResponse(), echoing(new String[1], 200, "{}"));
+
+        assertThat(messages()).noneMatch(message -> message.contains("eyJ.very.secret"));
+    }
+
+    @Test
+    void userEndpointBodiesAreRedactedBecauseTheyCarryPersonalData() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/me");
+
+        filter.doFilter(request, new MockHttpServletResponse(),
+                echoing(new String[1], 200, "{\"phoneNumber\":\"+972501234567\",\"fullName\":\"Dana Levi\"}"));
+
+        assertThat(messages()).noneMatch(message -> message.contains("501234567") || message.contains("Dana"));
+        assertThat(messages().get(1)).contains("<redacted>");
+    }
 }

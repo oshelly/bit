@@ -27,15 +27,15 @@ public class WalletStoreAdapter implements WalletStore {
     @Override
     public boolean insertIfAbsent(Wallet wallet) {
         return jdbc.update(
-                "INSERT INTO wallets (wallet_id, customer_id, currency, wallet_type, balance, time_zone) "
-                        + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (customer_id, currency) DO NOTHING",
-                wallet.walletId(), wallet.customerId(), wallet.currency(), wallet.type().name(),
+                "INSERT INTO wallets (wallet_id, user_id, currency, wallet_type, balance, time_zone) "
+                        + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id) DO NOTHING",
+                wallet.walletId(), wallet.userId(), wallet.currency(), wallet.type().name(),
                 wallet.balance().amount(), wallet.timeZone().getId()) == 1;
     }
 
     @Override
-    public Optional<Wallet> findByCustomerIdAndCurrency(String customerId, String currency) {
-        return wallets.findByCustomerIdAndCurrency(customerId, currency).map(WalletEntity::toDomain);
+    public Optional<Wallet> findByUserId(UUID userId) {
+        return wallets.findByUserId(userId).map(WalletEntity::toDomain);
     }
 
     @Override

@@ -41,6 +41,21 @@ public class DomainMetrics {
         registry.counter(COMPENSATION, "outcome", outcome.name()).increment();
     }
 
+    /** One registration or login attempt: only the operation and the closed outcome set are tagged. */
+    public void recordAuth(AuthOperation operation, AuthOutcome outcome) {
+        registry.counter("payments.auth.total", "operation", operation.name(), "outcome", outcome.name()).increment();
+    }
+
+    public static AuthOutcome authOutcomeOf(Exception exception) {
+        if (exception instanceof ConflictException) {
+            return AuthOutcome.DUPLICATE;
+        }
+        if (exception instanceof com.platform.core.domain.exception.UnauthorizedException) {
+            return AuthOutcome.BAD_CREDENTIALS;
+        }
+        return AuthOutcome.FAILURE;
+    }
+
     /** A request rejected by the read-only ingress gate before it reached the database. */
     public void recordGateRejection(Flow flow) {
         registry.counter(GATE_REJECTIONS, "flow", flow.name()).increment();

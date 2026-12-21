@@ -7,6 +7,8 @@ import com.platform.core.service.TransferResult;
 import com.platform.core.service.TransferService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,9 +28,10 @@ public class TransferController {
 
     @PostMapping
     public ResponseEntity<TransferResponse> transfer(
+            @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
-        TransferResult result = transferService.transfer(request.sourceWalletId(), request.targetWalletId(),
+        TransferResult result = transferService.transfer(CurrentUser.id(jwt), request.sourceWalletId(), request.targetWalletId(),
                 Money.ils(request.amount()), idempotencyKey);
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
                 .body(TransferResponse.from(result.transaction()));

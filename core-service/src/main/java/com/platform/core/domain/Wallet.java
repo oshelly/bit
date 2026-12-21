@@ -13,34 +13,34 @@ import java.util.UUID;
 public final class Wallet {
 
     private final UUID walletId;
-    private final String customerId;
+    private final UUID userId;
     private final WalletType type;
     private final Money balance;
     private final long version;
     private final Instant createdAt;
     private final ZoneId timeZone;
 
-    public Wallet(UUID walletId, String customerId, WalletType type, Money balance, long version, Instant createdAt,
+    public Wallet(UUID walletId, UUID userId, WalletType type, Money balance, long version, Instant createdAt,
                   ZoneId timeZone) {
         this.walletId = Objects.requireNonNull(walletId, "walletId");
-        this.customerId = Objects.requireNonNull(customerId, "customerId");
         this.type = Objects.requireNonNull(type, "type");
+        this.userId = type == WalletType.CUSTOMER ? Objects.requireNonNull(userId, "userId") : userId;
         this.balance = Objects.requireNonNull(balance, "balance");
         this.version = version;
         this.createdAt = createdAt;
         this.timeZone = Objects.requireNonNull(timeZone, "timeZone");
     }
 
-    public static Wallet newCustomerWallet(String customerId) {
-        return newCustomerWallet(customerId, DailyLimit.DEFAULT_ZONE);
+    public static Wallet newCustomerWallet(UUID userId) {
+        return newCustomerWallet(userId, DailyLimit.DEFAULT_ZONE);
     }
 
-    public static Wallet newCustomerWallet(String customerId, ZoneId timeZone) {
-        return new Wallet(UUID.randomUUID(), customerId, WalletType.CUSTOMER, Money.zero(), 0L, Instant.now(), timeZone);
+    public static Wallet newCustomerWallet(UUID userId, ZoneId timeZone) {
+        return new Wallet(UUID.randomUUID(), userId, WalletType.CUSTOMER, Money.zero(), 0L, Instant.now(), timeZone);
     }
 
     public static Wallet fundingWallet(UUID walletId, int shard) {
-        return new Wallet(walletId, String.format("%s%02d", FundingWallets.CUSTOMER_ID_PREFIX, shard),
+        return new Wallet(walletId, null,
                 WalletType.SYSTEM_FUNDING, Money.zero(), 0L, Instant.now(), DailyLimit.DEFAULT_ZONE);
     }
 
@@ -71,15 +71,16 @@ public final class Wallet {
     }
 
     private Wallet withBalance(Money updated) {
-        return new Wallet(walletId, customerId, type, updated, version, createdAt, timeZone);
+        return new Wallet(walletId, userId, type, updated, version, createdAt, timeZone);
     }
 
     public UUID walletId() {
         return walletId;
     }
 
-    public String customerId() {
-        return customerId;
+    /** Owning user; {@code null} only for SYSTEM_FUNDING wallets. */
+    public UUID userId() {
+        return userId;
     }
 
     public String currency() {

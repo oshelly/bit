@@ -47,7 +47,7 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
     }
 
     private JsonNode transaction(String id) {
-        ResponseEntity<JsonNode> response = rest.getForEntity("/api/v1/transactions/" + id, JsonNode.class);
+        ResponseEntity<JsonNode> response = getTransaction(id);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return response.getBody();
     }

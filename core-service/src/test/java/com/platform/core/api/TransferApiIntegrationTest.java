@@ -163,9 +163,10 @@ class TransferApiIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(self.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(self.getBody().path("errorCode").asText()).isEqualTo("BUSINESS_RULE_VIOLATION");
         assertThat(unknownTarget.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(unknownSource.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        // Ownership is checked before existence, so an unknown or funding source is a 403 (never reveals existence).
+        assertThat(unknownSource.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(fundingTarget.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(fundingSource.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(fundingSource.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(balanceOf(source)).isEqualByComparingTo("100");
     }
 
@@ -178,7 +179,7 @@ class TransferApiIntegrationTest extends AbstractTransferIntegrationTest {
             assertThat(transfer(source, target, amount, UUID.randomUUID().toString()).getStatusCode())
                     .as("amount %s", amount).isEqualTo(HttpStatus.BAD_REQUEST);
         }
-        assertThat(post("/api/v1/transfers", "{}", UUID.randomUUID().toString()).getStatusCode())
+        assertThat(postAs(tokenOfWallet(source), "/api/v1/transfers", "{}", UUID.randomUUID().toString()).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(balanceOf(source)).isEqualByComparingTo("100");
     }

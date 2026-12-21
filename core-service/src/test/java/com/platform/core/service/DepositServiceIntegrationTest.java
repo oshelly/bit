@@ -1,11 +1,17 @@
-package com.platform.core.api;
+package com.platform.core.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.platform.core.api.AbstractApiIntegrationTest;
+import com.platform.core.domain.FundingWallets;
+import com.platform.core.domain.Money;
+import com.platform.core.domain.exception.ConflictException;
+import com.platform.core.domain.exception.ErrorCode;
+import com.platform.core.domain.exception.InvalidRequestException;
+import com.platform.core.domain.exception.PlatformException;
+import com.platform.core.domain.exception.ResourceNotFoundException;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -14,42 +20,55 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
+/**
+ * The public deposit endpoint is gone; DepositService is the internal credit path (initial funding, test funding).
+ * These tests keep every financial invariant the endpoint tests used to pin.
+ */
+class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
 
     @Autowired
     private MeterRegistry meterRegistry;
 
+    private DepositResult credit(UUID wallet, String amount, String key) {
+        return depositService.deposit(wallet, Money.ils(new BigDecimal(amount)), key);
+    }
+
+    private static ErrorCode codeOf(Throwable thrown) {
+        return ((PlatformException) thrown).errorCode();
+    }
+
     @Test
-    void depositCreditsWalletAndReturnsPendingTransaction() {
+    void depositCreditsWalletAndCreatesAPendingTransaction() {
         UUID wallet = createWalletId(uniqueCustomer());
 
-        ResponseEntity<JsonNode> response = deposit(wallet, "100.50", UUID.randomUUID().toString());
+        DepositResult result = credit(wallet, "100.50", UUID.randomUUID().toString());
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        JsonNode body = response.getBody();
-        assertThat(body.path("walletId").asText()).isEqualTo(wallet.toString());
-        assertThat(body.path("amount").decimalValue()).isEqualByComparingTo("100.5");
-        assertThat(body.path("currency").asText()).isEqualTo("ILS");
-        assertThat(body.path("status").asText()).isEqualTo("PENDING");
+        assertThat(result.replayed()).isFalse();
+        assertThat(result.transaction().targetWalletId()).isEqualTo(wallet);
+        assertThat(result.transaction().amount().amount()).isEqualByComparingTo("100.5");
+        assertThat(result.transaction().status().name()).isEqualTo("PENDING");
         assertThat(balanceOf(wallet)).isEqualByComparingTo("100.5");
     }
 
     @Test
     void depositWritesBalancedDoubleEntryAgainstAFundingWallet() {
         UUID wallet = createWalletId(uniqueCustomer());
-        String txId = deposit(wallet, "40", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        UUID txId = credit(wallet, "40", UUID.randomUUID().toString()).transaction().transactionId();
 
         List<Map<String, Object>> entries = jdbc.queryForList(
                 "SELECT l.entry_type, l.amount, l.wallet_id, l.balance_after, w.wallet_type "
                         + "FROM ledger_entries l JOIN wallets w ON w.wallet_id = l.wallet_id "
-                        + "WHERE l.transaction_id = ?::uuid ORDER BY l.entry_type", txId);
+                        + "WHERE l.transaction_id = ? ORDER BY l.entry_type", txId);
 
         assertThat(entries).hasSize(2);
         Map<String, Object> credit = entries.stream().filter(e -> e.get("entry_type").equals("CREDIT")).findFirst().orElseThrow();
@@ -66,22 +85,21 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void depositUsesDeterministicFundingShardOfTheTargetWallet() {
         UUID wallet = createWalletId(uniqueCustomer());
-        String txId = deposit(wallet, "5", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        UUID txId = credit(wallet, "5", UUID.randomUUID().toString()).transaction().transactionId();
 
-        UUID expectedFunding = com.platform.core.domain.FundingWallets.walletIdFor(wallet);
         UUID actualFunding = jdbc.queryForObject(
-                "SELECT source_wallet_id FROM transactions WHERE transaction_id = ?::uuid", UUID.class, txId);
+                "SELECT source_wallet_id FROM transactions WHERE transaction_id = ?", UUID.class, txId);
 
-        assertThat(actualFunding).isEqualTo(expectedFunding);
+        assertThat(actualFunding).isEqualTo(FundingWallets.walletIdFor(wallet));
     }
 
     @Test
     void depositWritesOutboxEventInTheSameTransaction() {
         UUID wallet = createWalletId(uniqueCustomer());
-        String txId = deposit(wallet, "7", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        UUID txId = credit(wallet, "7", UUID.randomUUID().toString()).transaction().transactionId();
 
         List<Map<String, Object>> events = jdbc.queryForList(
-                "SELECT event_type, status, aggregate_id, retry_count FROM outbox_events WHERE transaction_id = ?::uuid", txId);
+                "SELECT event_type, status, aggregate_id FROM outbox_events WHERE transaction_id = ?", txId);
 
         assertThat(events).hasSize(1);
         assertThat(events.get(0).get("event_type")).isEqualTo("DEPOSIT_CREATED");
@@ -90,24 +108,16 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void missingIdempotencyKeyIsRejected() {
+    void missingBlankOrOversizedIdempotencyKeyIsRejected() {
         UUID wallet = createWalletId(uniqueCustomer());
 
-        ResponseEntity<JsonNode> response = deposit(wallet, "10", null);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody().path("errorCode").asText()).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertThatThrownBy(() -> credit(wallet, "10", null)).isInstanceOf(InvalidRequestException.class)
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REQUIRED));
+        assertThatThrownBy(() -> credit(wallet, "10", "  ")).isInstanceOf(InvalidRequestException.class)
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REQUIRED));
+        assertThatThrownBy(() -> credit(wallet, "10", "k".repeat(65))).isInstanceOf(InvalidRequestException.class)
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.INVALID_REQUEST));
         assertThat(balanceOf(wallet)).isEqualByComparingTo("0");
-    }
-
-    @Test
-    void blankOrOversizedIdempotencyKeyIsRejected() {
-        UUID wallet = createWalletId(uniqueCustomer());
-
-        assertThat(deposit(wallet, "10", "  ").getBody().path("errorCode").asText()).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
-        ResponseEntity<JsonNode> longKey = deposit(wallet, "10", "k".repeat(65));
-        assertThat(longKey.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(longKey.getBody().path("errorCode").asText()).isEqualTo("INVALID_REQUEST");
     }
 
     @Test
@@ -115,12 +125,12 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         String key = UUID.randomUUID().toString();
 
-        ResponseEntity<JsonNode> first = deposit(wallet, "25", key);
-        ResponseEntity<JsonNode> second = deposit(wallet, "25.0000", key);
+        DepositResult first = credit(wallet, "25", key);
+        DepositResult second = credit(wallet, "25.0000", key);
 
-        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(second.getBody().path("transactionId").asText()).isEqualTo(first.getBody().path("transactionId").asText());
+        assertThat(first.replayed()).isFalse();
+        assertThat(second.replayed()).isTrue();
+        assertThat(second.transaction().transactionId()).isEqualTo(first.transaction().transactionId());
         assertThat(balanceOf(wallet)).isEqualByComparingTo("25");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE wallet_id = ?", Integer.class, wallet)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, wallet)).isEqualTo(1);
@@ -130,12 +140,10 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
     void sameKeyWithDifferentPayloadIsConflict() {
         UUID wallet = createWalletId(uniqueCustomer());
         String key = UUID.randomUUID().toString();
-        deposit(wallet, "25", key);
+        credit(wallet, "25", key);
 
-        ResponseEntity<JsonNode> reused = deposit(wallet, "26", key);
-
-        assertThat(reused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(reused.getBody().path("errorCode").asText()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        assertThatThrownBy(() -> credit(wallet, "26", key)).isInstanceOf(ConflictException.class)
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
         assertThat(balanceOf(wallet)).isEqualByComparingTo("25");
     }
 
@@ -145,30 +153,28 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
         UUID walletB = createWalletId(uniqueCustomer());
         String key = UUID.randomUUID().toString();
 
-        assertThat(deposit(walletA, "1", key).getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(deposit(walletB, "1", key).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(credit(walletA, "1", key).replayed()).isFalse();
+        assertThat(credit(walletB, "1", key).replayed()).isFalse();
     }
 
     @Test
     void unknownWalletIsNotFoundAndFundingWalletCannotBeDepositedInto() {
-        ResponseEntity<JsonNode> unknown = deposit(UUID.randomUUID(), "1", UUID.randomUUID().toString());
-        ResponseEntity<JsonNode> funding = deposit(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"), "1", UUID.randomUUID().toString());
-
-        assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(funding.getStatusCode()).isIn(HttpStatus.NOT_FOUND, HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThatThrownBy(() -> credit(UUID.randomUUID(), "1", UUID.randomUUID().toString()))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> credit(UUID.fromString("00000000-0000-0000-0000-000000000001"), "1",
+                UUID.randomUUID().toString())).isInstanceOf(PlatformException.class);
     }
 
     @Test
     void invalidAmountsAreRejected() {
         UUID wallet = createWalletId(uniqueCustomer());
 
-        for (String amount : new String[]{"0", "-5", "1.00001", "1000000000000"}) {
-            ResponseEntity<JsonNode> response = deposit(wallet, amount, UUID.randomUUID().toString());
-            assertThat(response.getStatusCode()).as("amount %s", amount).isEqualTo(HttpStatus.BAD_REQUEST);
+        for (String amount : new String[] {"0", "-5", "1000000000000"}) {
+            assertThatThrownBy(() -> credit(wallet, amount, UUID.randomUUID().toString()))
+                    .as("amount %s", amount).isInstanceOf(InvalidRequestException.class);
         }
-        assertThat(post("/api/v1/wallets/" + wallet + "/deposits", "{}", UUID.randomUUID().toString()).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThatThrownBy(() -> credit(wallet, "1.00001", UUID.randomUUID().toString()))
+                .isInstanceOf(InvalidRequestException.class);
         assertThat(balanceOf(wallet)).isEqualByComparingTo("0");
     }
 
@@ -177,7 +183,7 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         int threads = 24;
 
-        runConcurrently(threads, i -> deposit(wallet, "10", UUID.randomUUID().toString()));
+        runConcurrently(threads, () -> credit(wallet, "10", UUID.randomUUID().toString()));
 
         assertThat(balanceOf(wallet)).isEqualByComparingTo("240");
         assertThat(ledgerSumOf(wallet)).isEqualByComparingTo("240");
@@ -190,15 +196,11 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         String key = UUID.randomUUID().toString();
 
-        List<ResponseEntity<JsonNode>> responses = runConcurrently(16, i -> deposit(wallet, "10", key));
+        List<DepositResult> results = runConcurrently(16, () -> credit(wallet, "10", key));
 
-        Set<String> transactionIds = new HashSet<>();
-        long created = responses.stream().filter(r -> r.getStatusCode() == HttpStatus.CREATED).count();
-        for (ResponseEntity<JsonNode> response : responses) {
-            assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.OK);
-            transactionIds.add(response.getBody().path("transactionId").asText());
-        }
-        assertThat(created).isEqualTo(1);
+        Set<UUID> transactionIds = new HashSet<>();
+        results.forEach(r -> transactionIds.add(r.transaction().transactionId()));
+        assertThat(results.stream().filter(r -> !r.replayed()).count()).isEqualTo(1);
         assertThat(transactionIds).hasSize(1);
         assertThat(balanceOf(wallet)).isEqualByComparingTo("10");
     }
@@ -206,17 +208,20 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void ledgerReconcilesWithBalancesAndPlatformSumsToZero() throws Exception {
         UUID wallet = createWalletId(uniqueCustomer());
-        runConcurrently(12, i -> deposit(wallet, "3.3333", UUID.randomUUID().toString()));
+        BigDecimal driftBefore = fundingDrift(FundingWallets.walletIdFor(wallet));
+        runConcurrently(12, () -> credit(wallet, "3.3333", UUID.randomUUID().toString()));
 
         assertThat(balanceOf(wallet)).isEqualByComparingTo(ledgerSumOf(wallet));
         assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM wallets", BigDecimal.class))
                 .isEqualByComparingTo("0");
         assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM ledger_entries", BigDecimal.class))
                 .isEqualByComparingTo("0");
-        Integer mismatches = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM wallets w WHERE w.balance <> COALESCE((SELECT SUM(amount) FROM ledger_entries l "
-                        + "WHERE l.wallet_id = w.wallet_id), 0)", Integer.class);
-        assertThat(mismatches).isZero();
+        // The shared funding shard may carry raw ledger rows inserted by schema tests, so compare its drift, not its absolute state.
+        assertThat(fundingDrift(FundingWallets.walletIdFor(wallet))).isEqualByComparingTo(driftBefore);
+    }
+
+    private BigDecimal fundingDrift(UUID fundingWallet) {
+        return balanceOf(fundingWallet).subtract(ledgerSumOf(fundingWallet));
     }
 
     @Test
@@ -226,8 +231,8 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
         double success = counter("DEPOSIT", "SUCCESS");
         double duplicate = counter("DEPOSIT", "DUPLICATE_SHORT_CIRCUIT");
 
-        deposit(wallet, "1", key);
-        deposit(wallet, "1", key);
+        credit(wallet, "1", key);
+        credit(wallet, "1", key);
 
         assertThat(counter("DEPOSIT", "SUCCESS")).isEqualTo(success + 1);
         assertThat(counter("DEPOSIT", "DUPLICATE_SHORT_CIRCUIT")).isEqualTo(duplicate + 1);
@@ -235,33 +240,28 @@ class DepositApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     private double counter(String flow, String outcome) {
-        io.micrometer.core.instrument.Counter counter = meterRegistry.find("payments.transactions.total")
+        Counter counter = meterRegistry.find("payments.transactions.total")
                 .tag("flow", flow).tag("currency", "ILS").tag("outcome", outcome).counter();
         return counter == null ? 0 : counter.count();
     }
 
-    private interface Task {
-        ResponseEntity<JsonNode> run(int index);
-    }
-
-    private List<ResponseEntity<JsonNode>> runConcurrently(int threads, Task task) throws Exception {
+    private <T> List<T> runConcurrently(int threads, Callable<T> task) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch go = new CountDownLatch(1);
-        List<Future<ResponseEntity<JsonNode>>> futures = new ArrayList<>();
+        List<Future<T>> futures = new ArrayList<>();
         for (int i = 0; i < threads; i++) {
-            int index = i;
             futures.add(pool.submit(() -> {
                 ready.countDown();
                 go.await();
-                return task.run(index);
+                return task.call();
             }));
         }
         ready.await();
         go.countDown();
-        List<ResponseEntity<JsonNode>> results = new ArrayList<>();
-        for (Future<ResponseEntity<JsonNode>> future : futures) {
-            results.add(future.get());
+        List<T> results = new ArrayList<>();
+        for (Future<T> future : futures) {
+            results.add(future.get(60, TimeUnit.SECONDS));
         }
         pool.shutdown();
         return results;

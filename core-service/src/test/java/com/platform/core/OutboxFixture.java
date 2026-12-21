@@ -22,8 +22,9 @@ public final class OutboxFixture {
 
     public static UUID insertEvent(JdbcTemplate jdbc, Instant createdAt) {
         UUID wallet = UUID.randomUUID();
-        jdbc.update("INSERT INTO wallets (wallet_id, customer_id, currency) VALUES (?, ?, 'ILS')",
-                wallet, "outbox-" + wallet);
+        UUID owner = UserFixture.insertUser(jdbc);
+        jdbc.update("INSERT INTO wallets (wallet_id, user_id, currency) VALUES (?, ?, 'ILS')",
+                wallet, owner);
         UUID transaction = UUID.randomUUID();
         jdbc.update("INSERT INTO transactions (transaction_id, transaction_type, initiator_wallet_id, source_wallet_id, "
                         + "target_wallet_id, amount, currency, idempotency_key, request_hash) "

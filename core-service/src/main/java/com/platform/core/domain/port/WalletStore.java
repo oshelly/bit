@@ -9,10 +9,10 @@ import java.util.UUID;
 
 public interface WalletStore {
 
-    /** Inserts the wallet unless {@code (customer_id, currency)} already exists. Returns true if inserted. */
+    /** Inserts the wallet unless its user already owns one. Returns true if inserted. */
     boolean insertIfAbsent(Wallet wallet);
 
-    Optional<Wallet> findByCustomerIdAndCurrency(String customerId, String currency);
+    Optional<Wallet> findByUserId(UUID userId);
 
     Optional<Wallet> findById(UUID walletId);
 

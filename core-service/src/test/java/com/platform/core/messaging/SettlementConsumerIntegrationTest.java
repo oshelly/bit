@@ -237,12 +237,7 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
         logger.addAppender(appender);
         try {
             UUID wallet = createWalletId(uniqueCustomer());
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("Idempotency-Key", UUID.randomUUID().toString());
-            headers.set("X-TID", "tid-settlement-7");
-            String depositTx = txId(rest.exchange("/api/v1/wallets/" + wallet + "/deposits", HttpMethod.POST,
-                    new HttpEntity<>("{\"amount\":10}", headers), JsonNode.class));
+            String depositTx = txId(depositWithTid(wallet, "tid-settlement-7"));
 
             sweeper.sweepOnce();
             awaitStatus(depositTx, "COMPLETED");

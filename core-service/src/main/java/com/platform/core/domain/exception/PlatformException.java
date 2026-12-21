@@ -32,4 +32,9 @@ public abstract class PlatformException extends RuntimeException {
     public String detail() {
         return detail;
     }
+
+    /** What the WARN log prints. Equals {@link #detail()} unless the detail carries personal data that logs must mask. */
+    public String logDetail() {
+        return detail();
+    }
 }

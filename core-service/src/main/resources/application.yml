@@ -50,6 +50,19 @@ logging:
     org.springframework.jdbc.core.JdbcTemplate: ${LOG_LEVEL_SQL:DEBUG}
     org.springframework.jdbc.core.StatementCreatorUtils: ${LOG_LEVEL_SQL_BIND:TRACE}
 
+app:
+  security:
+    # BCrypt cost factor; production keeps 12.
+    bcrypt-strength: ${BCRYPT_STRENGTH:12}
+    jwt:
+      # DEV-ONLY default (>= 256 bits) so the app starts locally. Production MUST inject JWT_SECRET from a secret manager.
+      secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-0123456789abcdef}
+      ttl: ${JWT_TTL:1h}
+      issuer: ${JWT_ISSUER:bit-p2p-app}
+  wallet:
+    # Credited from SYSTEM_FUNDING through the double-entry ledger when a user registers.
+    initial-balance: ${WALLET_INITIAL_BALANCE:1000.0000}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

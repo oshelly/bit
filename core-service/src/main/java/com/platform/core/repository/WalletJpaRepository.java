@@ -12,7 +12,7 @@ import java.util.UUID;
 
 public interface WalletJpaRepository extends JpaRepository<WalletEntity, UUID> {
 
-    Optional<WalletEntity> findByCustomerIdAndCurrency(String customerId, String currency);
+    Optional<WalletEntity> findByUserId(UUID userId);
 
     @Query("select w.walletType from WalletEntity w where w.walletId = :walletId")
     Optional<WalletType> findTypeById(@Param("walletId") UUID walletId);

@@ -29,7 +29,7 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
     protected ResponseEntity<JsonNode> transfer(UUID source, UUID target, String amount, String idempotencyKey) {
         String body = "{\"sourceWalletId\":\"" + source + "\",\"targetWalletId\":\"" + target
                 + "\",\"amount\":" + amount + "}";
-        return post("/api/v1/transfers", body, idempotencyKey);
+        return postAs(tokenOfWallet(source), "/api/v1/transfers", body, idempotencyKey);
     }
 
     protected UUID fundedWallet(String amount) {
@@ -51,7 +51,9 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
 
     protected UUID fundedWallet(String amount, String timeZone) {
         UUID wallet = createWalletId(uniqueCustomer(), timeZone);
-        deposit(wallet, amount, UUID.randomUUID().toString());
+        if (new BigDecimal(amount).signum() > 0) {
+            deposit(wallet, amount, UUID.randomUUID().toString());
+        }
         return wallet;
     }
 

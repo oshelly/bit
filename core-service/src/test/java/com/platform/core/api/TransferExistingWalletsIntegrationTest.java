@@ -14,12 +14,8 @@ class TransferExistingWalletsIntegrationTest extends AbstractTransferIntegration
 
     @Test
     void transferBetweenTwoExistingWalletsFollowingTheHttpClientFlowSucceeds() {
-        ResponseEntity<JsonNode> source = createWallet("customer-" + UUID.randomUUID());
-        ResponseEntity<JsonNode> target = createWallet("customer-target-" + UUID.randomUUID());
-        UUID sourceId = UUID.fromString(source.getBody().path("walletId").asText());
-        UUID targetId = UUID.fromString(target.getBody().path("walletId").asText());
-        assertThat(rest.getForEntity("/api/v1/wallets/" + sourceId, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(rest.getForEntity("/api/v1/wallets/" + targetId, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        UUID sourceId = createWalletId(uniqueCustomer());
+        UUID targetId = createWalletId(uniqueCustomer());
         assertThat(deposit(sourceId, "100.50", UUID.randomUUID().toString()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
         ResponseEntity<JsonNode> transfer = transfer(sourceId, targetId, "25.25", UUID.randomUUID().toString());
@@ -54,13 +50,14 @@ class TransferExistingWalletsIntegrationTest extends AbstractTransferIntegration
     }
 
     @Test
-    void unknownSourceWalletIsA404ThatNamesTheMissingWallet() {
+    void unknownSourceWalletIsA403BecauseOwnershipIsCheckedFirst() {
         UUID targetId = createWalletId(uniqueCustomer());
         UUID missing = UUID.randomUUID();
 
         ResponseEntity<JsonNode> transfer = transfer(missing, targetId, "5", UUID.randomUUID().toString());
 
-        assertThat(transfer.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(transfer.getBody().path("detail").asText()).isEqualTo("Wallet " + missing + " was not found.");
+        assertThat(transfer.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(transfer.getBody().path("errorCode").asText()).isEqualTo("ACCESS_DENIED");
+        assertThat(balanceOf(targetId)).isEqualByComparingTo("0");
     }
 }

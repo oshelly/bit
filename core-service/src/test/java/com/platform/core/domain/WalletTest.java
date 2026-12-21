@@ -17,16 +17,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WalletTest {
 
+    private static final UUID USER = UUID.randomUUID();
+
     private static Money ils(String value) {
         return Money.ils(new BigDecimal(value));
     }
 
     @Test
     void newCustomerWalletStartsEmptyWithSurrogateId() {
-        Wallet wallet = Wallet.newCustomerWallet("customer-1");
+        Wallet wallet = Wallet.newCustomerWallet(USER);
 
         assertThat(wallet.walletId()).isNotNull();
-        assertThat(wallet.customerId()).isEqualTo("customer-1");
+        assertThat(wallet.userId()).isEqualTo(USER);
         assertThat(wallet.type()).isEqualTo(WalletType.CUSTOMER);
         assertThat(wallet.balance().isZero()).isTrue();
         assertThat(wallet.currency()).isEqualTo("ILS");
@@ -34,12 +36,12 @@ class WalletTest {
 
     @Test
     void newCustomerWalletDefaultsToJerusalemTimeZone() {
-        assertThat(Wallet.newCustomerWallet("customer-1").timeZone()).isEqualTo(ZoneId.of("Asia/Jerusalem"));
+        assertThat(Wallet.newCustomerWallet(USER).timeZone()).isEqualTo(ZoneId.of("Asia/Jerusalem"));
     }
 
     @Test
     void newCustomerWalletKeepsTheRequestedTimeZone() {
-        Wallet wallet = Wallet.newCustomerWallet("customer-1", ZoneId.of("America/New_York"));
+        Wallet wallet = Wallet.newCustomerWallet(USER, ZoneId.of("America/New_York"));
 
         assertThat(wallet.timeZone()).isEqualTo(ZoneId.of("America/New_York"));
         assertThat(wallet.credit(ils("1")).timeZone()).isEqualTo(ZoneId.of("America/New_York"));
@@ -72,19 +74,19 @@ class WalletTest {
 
     @Test
     void walletRejectsNullTimeZone() {
-        assertThatThrownBy(() -> new Wallet(UUID.randomUUID(), "c", WalletType.CUSTOMER, Money.zero(), 0L,
+        assertThatThrownBy(() -> new Wallet(UUID.randomUUID(), UUID.randomUUID(), WalletType.CUSTOMER, Money.zero(), 0L,
                 Instant.now(), null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    void walletIdIsDecoupledFromCustomerId() {
-        assertThat(Wallet.newCustomerWallet("customer-1").walletId())
-                .isNotEqualTo(Wallet.newCustomerWallet("customer-1").walletId());
+    void walletIdIsDecoupledFromUserId() {
+        assertThat(Wallet.newCustomerWallet(USER).walletId())
+                .isNotEqualTo(Wallet.newCustomerWallet(USER).walletId());
     }
 
     @Test
     void creditIncreasesBalanceAndKeepsOriginalImmutable() {
-        Wallet wallet = Wallet.newCustomerWallet("customer-1");
+        Wallet wallet = Wallet.newCustomerWallet(USER);
 
         Wallet credited = wallet.credit(ils("10"));
 
@@ -94,7 +96,7 @@ class WalletTest {
 
     @Test
     void customerWalletCannotGoNegative() {
-        Wallet wallet = Wallet.newCustomerWallet("customer-1").credit(ils("5"));
+        Wallet wallet = Wallet.newCustomerWallet(USER).credit(ils("5"));
 
         assertThatThrownBy(() -> wallet.debit(ils("5.0001")))
                 .isInstanceOf(BusinessRuleException.class)
@@ -113,9 +115,20 @@ class WalletTest {
 
     @Test
     void creditAndDebitRequirePositiveAmounts() {
-        Wallet wallet = Wallet.newCustomerWallet("customer-1").credit(ils("5"));
+        Wallet wallet = Wallet.newCustomerWallet(USER).credit(ils("5"));
 
         assertThatThrownBy(() -> wallet.credit(ils("0"))).isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> wallet.debit(ils("-1"))).isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void fundingWalletHasNoUser() {
+        assertThat(Wallet.fundingWallet(FundingWallets.walletIdForShard(0), 0).userId()).isNull();
+    }
+
+    @Test
+    void customerWalletRequiresAUser() {
+        assertThatThrownBy(() -> new Wallet(UUID.randomUUID(), null, WalletType.CUSTOMER, Money.zero(), 0L,
+                Instant.now(), DailyLimit.DEFAULT_ZONE)).isInstanceOf(NullPointerException.class);
     }
 }

@@ -62,7 +62,8 @@ public class TransferService {
         this.metrics = metrics;
     }
 
-    public TransferResult transfer(UUID sourceWalletId, UUID targetWalletId, Money amount, String idempotencyKey) {
+    public TransferResult transfer(UUID callerUserId, UUID sourceWalletId, UUID targetWalletId, Money amount,
+                                   String idempotencyKey) {
         long start = System.nanoTime();
         try (LogContext.Scope ignored = LogContext.withTags(Map.of(
                 "flow", Flow.P2P_TRANSFER.name(), "step", "IDEMPOTENCY_CHECK",
@@ -71,6 +72,7 @@ public class TransferService {
                     amount == null ? null : amount.amount().toPlainString());
             IdempotencyKeys.require(idempotencyKey);
             TransferCommand command = TransferCommand.of(sourceWalletId, targetWalletId, amount);
+            requireOwner(callerUserId, sourceWalletId);
             String requestHash = RequestHash.transfer(sourceWalletId, targetWalletId, amount);
 
             // 1. Semantic replay first: a retry of a completed transfer must succeed even at the daily limit.
@@ -98,6 +100,16 @@ public class TransferService {
             metrics.record(Flow.P2P_TRANSFER, amount == null ? Money.ILS : amount.currency(),
                     DomainMetrics.outcomeOf(e), start);
             throw e;
+        }
+    }
+
+    /** Only the owner may spend from a wallet. Unknown and funding wallets answer the same 403: existence is not revealed. */
+    private void requireOwner(UUID callerUserId, UUID sourceWalletId) {
+        boolean owner = wallets.findById(sourceWalletId)
+                .map(wallet -> callerUserId.equals(wallet.userId())).orElse(false);
+        if (!owner) {
+            LOGGER.debug("Transfer refused: user {} does not own source wallet {}", callerUserId, sourceWalletId);
+            throw new com.platform.core.domain.exception.ForbiddenException();
         }
     }
 

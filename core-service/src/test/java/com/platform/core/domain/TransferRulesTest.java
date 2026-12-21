@@ -4,6 +4,8 @@ import com.platform.core.domain.exception.BusinessRuleException;
 import com.platform.core.domain.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,8 +29,8 @@ class TransferRulesTest {
 
     @Test
     void walletOverloadComparesWalletCurrencies() {
-        Wallet source = Wallet.newCustomerWallet("customer-1");
-        Wallet target = Wallet.newCustomerWallet("customer-2");
+        Wallet source = Wallet.newCustomerWallet(UUID.randomUUID());
+        Wallet target = Wallet.newCustomerWallet(UUID.randomUUID());
 
         assertThatCode(() -> TransferRules.requireSameCurrency(source, target)).doesNotThrowAnyException();
     }

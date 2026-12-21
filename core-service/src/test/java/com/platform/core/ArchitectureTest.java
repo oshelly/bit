@@ -22,6 +22,7 @@ class ArchitectureTest {
                             "com.platform.core.repository..",
                             "com.platform.core.messaging..",
                             "com.platform.core.config..",
+                            "com.platform.core.security..",
                             "org.springframework..",
                             "jakarta.persistence.."
                     );
@@ -32,7 +33,10 @@ class ArchitectureTest {
                             "com.platform.core.api..",
                             "com.platform.core.repository..",
                             "com.platform.core.messaging..",
-                            "com.platform.core.config.."
+                            "com.platform.core.config..",
+                            "com.platform.core.security..",
+                            "org.springframework.security..",
+                            "com.nimbusds.."
                     );
 
     private static final ArchRule REPOSITORY_MUST_NOT_DEPEND_ON_OUTER_LAYERS =
@@ -92,6 +96,16 @@ class ArchitectureTest {
                     )
                     .should().dependOnClassesThat()
                     .haveFullyQualifiedName("java.lang.IllegalArgumentException");
+
+    private static final ArchRule RESPONSES_MUST_NOT_EXPOSE_PASSWORDS =
+            com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields().that().areDeclaredInClassesThat()
+                    .haveSimpleNameEndingWith("Response")
+                    .should().haveNameMatching("(?i).*password.*");
+
+    @Test
+    void responsesMustNeverExposeAPasswordOrItsHash() {
+        RESPONSES_MUST_NOT_EXPOSE_PASSWORDS.check(CORE_CLASSES);
+    }
 
     @Test
     void domainMustNotDependOnOtherLayersOrFrameworks() {

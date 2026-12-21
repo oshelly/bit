@@ -6,7 +6,6 @@ import java.util.UUID;
 public final class FundingWallets {
 
     public static final int COUNT = 16;
-    public static final String CUSTOMER_ID_PREFIX = "SYSTEM_FUNDING_";
 
     private FundingWallets() {
     }
@@ -26,9 +25,5 @@ public final class FundingWallets {
         return walletId.getMostSignificantBits() == 0L
                 && walletId.getLeastSignificantBits() >= 0L
                 && walletId.getLeastSignificantBits() < COUNT;
-    }
-
-    public static boolean isReservedCustomerId(String customerId) {
-        return customerId.regionMatches(true, 0, CUSTOMER_ID_PREFIX, 0, CUSTOMER_ID_PREFIX.length());
     }
 }

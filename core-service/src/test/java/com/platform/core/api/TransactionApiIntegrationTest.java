@@ -17,7 +17,7 @@ class TransactionApiIntegrationTest extends AbstractTransferIntegrationTest {
         UUID target = fundedWallet("0");
         String txId = transfer(source, target, "40.5", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
 
-        ResponseEntity<JsonNode> response = rest.getForEntity("/api/v1/transactions/" + txId, JsonNode.class);
+        ResponseEntity<JsonNode> response = getTransaction(txId);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode body = response.getBody();
@@ -38,7 +38,7 @@ class TransactionApiIntegrationTest extends AbstractTransferIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         String txId = deposit(wallet, "12", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
 
-        JsonNode body = rest.getForEntity("/api/v1/transactions/" + txId, JsonNode.class).getBody();
+        JsonNode body = getTransaction(txId).getBody();
 
         assertThat(body.path("type").asText()).isEqualTo("DEPOSIT");
         assertThat(body.path("targetWalletId").asText()).isEqualTo(wallet.toString());
@@ -50,15 +50,15 @@ class TransactionApiIntegrationTest extends AbstractTransferIntegrationTest {
         String txId = deposit(wallet, "12", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
         jdbc.update("UPDATE transactions SET status = 'COMPLETED' WHERE transaction_id = ?::uuid", txId);
 
-        JsonNode body = rest.getForEntity("/api/v1/transactions/" + txId, JsonNode.class).getBody();
+        JsonNode body = getTransaction(txId).getBody();
 
         assertThat(body.path("status").asText()).isEqualTo("COMPLETED");
     }
 
     @Test
     void unknownTransactionIsNotFoundAndMalformedIdIsABadRequest() {
-        ResponseEntity<JsonNode> missing = rest.getForEntity("/api/v1/transactions/" + UUID.randomUUID(), JsonNode.class);
-        ResponseEntity<JsonNode> malformed = rest.getForEntity("/api/v1/transactions/not-a-uuid", JsonNode.class);
+        ResponseEntity<JsonNode> missing = getTransaction(UUID.randomUUID().toString());
+        ResponseEntity<JsonNode> malformed = getTransaction("not-a-uuid");
 
         assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(missing.getBody().path("errorCode").asText()).isEqualTo("RESOURCE_NOT_FOUND");

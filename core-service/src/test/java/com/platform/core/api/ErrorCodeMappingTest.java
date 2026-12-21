@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ErrorCodeMappingTest.CodeController.class)
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc(addFilters = false)
 @Import({GlobalExceptionHandler.class, ErrorCodeMappingTest.CodeController.class})
 class ErrorCodeMappingTest {
 
@@ -61,6 +62,21 @@ class ErrorCodeMappingTest {
     @Test
     void idempotencyKeyReusedMapsToConflict() throws Exception {
         assertProblem("/codes/key-reused", 409, "IDEMPOTENCY_KEY_REUSED", "Idempotency-Key was already used");
+    }
+
+    @Test
+    void unauthorizedMapsTo401WithASafeMessage() throws Exception {
+        assertProblem("/codes/unauthorized", 401, "AUTHENTICATION_FAILED", "Authentication failed");
+    }
+
+    @Test
+    void forbiddenMapsTo403() throws Exception {
+        assertProblem("/codes/forbidden", 403, "ACCESS_DENIED", "Access to this resource is denied");
+    }
+
+    @Test
+    void phoneAlreadyRegisteredMapsToConflict() throws Exception {
+        assertProblem("/codes/phone-taken", 409, "PHONE_ALREADY_REGISTERED", "This phone number is already registered");
     }
 
     @Test
@@ -105,6 +121,21 @@ class ErrorCodeMappingTest {
         @GetMapping("/key-reused")
         void keyReused() {
             throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        }
+
+        @GetMapping("/unauthorized")
+        void unauthorized() {
+            throw new com.platform.core.domain.exception.UnauthorizedException();
+        }
+
+        @GetMapping("/forbidden")
+        void forbidden() {
+            throw new com.platform.core.domain.exception.ForbiddenException();
+        }
+
+        @GetMapping("/phone-taken")
+        void phoneTaken() {
+            throw new ConflictException(ErrorCode.PHONE_ALREADY_REGISTERED);
         }
 
         @GetMapping("/invalid")

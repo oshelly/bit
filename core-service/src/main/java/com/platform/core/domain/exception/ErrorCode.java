@@ -13,6 +13,9 @@ public enum ErrorCode {
     IDEMPOTENCY_KEY_REUSED("Idempotency-Key was already used with a different request."),
     EXTERNAL_DEPENDENCY_FAILURE("A required external service failed to process the request."),
     EXTERNAL_DEPENDENCY_UNAVAILABLE("A required external service is temporarily unavailable."),
+    AUTHENTICATION_FAILED("Authentication failed."),
+    ACCESS_DENIED("Access to this resource is denied."),
+    PHONE_ALREADY_REGISTERED("This phone number is already registered."),
     INTERNAL_ERROR("An unexpected error occurred.");
 
     private final String safeMessage;

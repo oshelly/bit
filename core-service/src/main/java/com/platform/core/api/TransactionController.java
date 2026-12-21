@@ -2,6 +2,8 @@ package com.platform.core.api;
 
 import com.platform.core.api.dto.TransactionResponse;
 import com.platform.core.service.TransactionQueryService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,7 +22,7 @@ public class TransactionController {
     }
 
     @GetMapping("/{transactionId}")
-    public TransactionResponse get(@PathVariable UUID transactionId) {
-        return TransactionResponse.from(queryService.get(transactionId));
+    public TransactionResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID transactionId) {
+        return TransactionResponse.from(queryService.get(CurrentUser.id(jwt), transactionId));
     }
 }
