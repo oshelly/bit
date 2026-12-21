@@ -5,6 +5,8 @@ CREATE TABLE wallets (
     customer_id VARCHAR(64)   NOT NULL,
     currency    CHAR(3)       NOT NULL,
     wallet_type VARCHAR(20)   NOT NULL DEFAULT 'CUSTOMER',
+    -- IANA zone id of the customer: defines the calendar day of the daily transfer limit. Validated by the API.
+    time_zone   VARCHAR(64)   NOT NULL DEFAULT 'Asia/Jerusalem',
     balance     NUMERIC(19,4) NOT NULL DEFAULT 0,
     version     BIGINT        NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),

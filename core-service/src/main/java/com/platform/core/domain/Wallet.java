@@ -2,8 +2,10 @@ package com.platform.core.domain;
 
 import com.platform.core.domain.exception.BusinessRuleException;
 import com.platform.core.domain.exception.ErrorCode;
+import com.platform.core.domain.exception.InvalidRequestException;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -16,23 +18,44 @@ public final class Wallet {
     private final Money balance;
     private final long version;
     private final Instant createdAt;
+    private final ZoneId timeZone;
 
-    public Wallet(UUID walletId, String customerId, WalletType type, Money balance, long version, Instant createdAt) {
+    public Wallet(UUID walletId, String customerId, WalletType type, Money balance, long version, Instant createdAt,
+                  ZoneId timeZone) {
         this.walletId = Objects.requireNonNull(walletId, "walletId");
         this.customerId = Objects.requireNonNull(customerId, "customerId");
         this.type = Objects.requireNonNull(type, "type");
         this.balance = Objects.requireNonNull(balance, "balance");
         this.version = version;
         this.createdAt = createdAt;
+        this.timeZone = Objects.requireNonNull(timeZone, "timeZone");
     }
 
     public static Wallet newCustomerWallet(String customerId) {
-        return new Wallet(UUID.randomUUID(), customerId, WalletType.CUSTOMER, Money.zero(), 0L, Instant.now());
+        return newCustomerWallet(customerId, DailyLimit.DEFAULT_ZONE);
+    }
+
+    public static Wallet newCustomerWallet(String customerId, ZoneId timeZone) {
+        return new Wallet(UUID.randomUUID(), customerId, WalletType.CUSTOMER, Money.zero(), 0L, Instant.now(), timeZone);
     }
 
     public static Wallet fundingWallet(UUID walletId, int shard) {
         return new Wallet(walletId, String.format("%s%02d", FundingWallets.CUSTOMER_ID_PREFIX, shard),
-                WalletType.SYSTEM_FUNDING, Money.zero(), 0L, Instant.now());
+                WalletType.SYSTEM_FUNDING, Money.zero(), 0L, Instant.now(), DailyLimit.DEFAULT_ZONE);
+    }
+
+    /**
+     * Parses a client-supplied time zone: {@code null} means the default; anything else must be an exact IANA region
+     * id known to the JVM. Offsets ({@code +02:00}), prefixed forms ({@code UTC+2}) and other case variants are rejected.
+     */
+    public static ZoneId parseTimeZone(String raw) {
+        if (raw == null) {
+            return DailyLimit.DEFAULT_ZONE;
+        }
+        if (!ZoneId.getAvailableZoneIds().contains(raw)) {
+            throw InvalidRequestException.unsupportedValue("timeZone", raw, "an IANA time zone id such as Asia/Jerusalem");
+        }
+        return ZoneId.of(raw);
     }
 
     public Wallet credit(Money amount) {
@@ -48,7 +71,7 @@ public final class Wallet {
     }
 
     private Wallet withBalance(Money updated) {
-        return new Wallet(walletId, customerId, type, updated, version, createdAt);
+        return new Wallet(walletId, customerId, type, updated, version, createdAt, timeZone);
     }
 
     public UUID walletId() {
@@ -77,5 +100,10 @@ public final class Wallet {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    /** Customer time zone: defines the calendar day of the daily transfer limit. */
+    public ZoneId timeZone() {
+        return timeZone;
     }
 }

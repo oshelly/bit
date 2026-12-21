@@ -41,8 +41,42 @@ Content-Type: application/json
     client.test("Wallet created", function() {
         client.assert(response.status === 201, "Expected HTTP 201");
         client.assert(response.body.currency === "ILS", "Expected ILS wallet");
+        client.assert(response.body.timeZone === "Asia/Jerusalem", "Expected the default time zone");
         client.assert(parseFloat(response.body.balance) === 0, "Expected zero balance");
         client.global.set("walletId", response.body.walletId);
+    });
+%}
+
+### Create wallet with an explicit IANA time zone (defines the calendar day of the daily limit)
+POST http://localhost:8080/api/v1/wallets
+Content-Type: application/json
+
+{
+  "customerId": "customer-{{$uuid}}",
+  "timeZone": "America/New_York"
+}
+
+> {%
+    client.test("Wallet created with its own time zone", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.timeZone === "America/New_York", "Expected America/New_York");
+    });
+%}
+
+### Create wallet with an invalid time zone (400 INVALID_REQUEST naming timeZone)
+POST http://localhost:8080/api/v1/wallets
+Content-Type: application/json
+
+{
+  "customerId": "customer-{{$uuid}}",
+  "timeZone": "Mars/Base"
+}
+
+> {%
+    client.test("Invalid time zone rejected", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.errorCode === "INVALID_REQUEST", "Expected INVALID_REQUEST");
+        client.assert(response.body.detail.startsWith("timeZone:"), "Expected the timeZone field to be named");
     });
 %}
 

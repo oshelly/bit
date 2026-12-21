@@ -127,14 +127,16 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
  1. Client ---> POST /api/v1/transfers {sourceWalletId, targetWalletId, amount}
                 Headers: Idempotency-Key (mandatory), X-TID, X-SID
  2. API    ---> validate (amount > 0, scale <= 4, currency ILS, source != target)
- 3. API    ---> Redis ingress gate: GET limit:{source}:{yyyyMMdd}; if used + amount > 5,000.0000 ---> 422 DAILY_LIMIT_EXCEEDED
-               (read-only, no DB connection held; Redis down ---> 503)
+ 3. API    ---> Redis ingress gate: read source wallet time_zone (no lock), then GET limit:{source}:{yyyyMMdd in that zone};
+               if used + amount > 5,000.0000 ---> 422 DAILY_LIMIT_EXCEEDED
+               (read-only, no DB lock held; Redis down ---> 503)
  4. Service---> BEGIN transaction
  5. Service---> INSERT transactions (PENDING, idempotency_key, request_hash) ON CONFLICT DO NOTHING
                conflict ---> load existing row: same hash ---> return stored result (200); different hash ---> 409
  6. Service---> SELECT wallets WHERE wallet_id IN (source, target) ORDER BY wallet_id ASC FOR UPDATE
- 7. Domain ---> check both wallets exist, currency ILS, source.balance >= amount ---> else 422 INSUFFICIENT_FUNDS (rollback)
- 8. Service---> Redis Lua commit (atomic check-and-increment; authoritative limit decision)
+ 7. Domain ---> check both wallets exist, source.currency == target.currency ---> else 422 CURRENCY_MISMATCH (rollback)
+               then source.balance >= amount ---> else 422 INSUFFICIENT_FUNDS (rollback)
+ 8. Service---> Redis Lua commit, key built with the locked source wallet's time_zone (authoritative limit decision)
                limit exceeded ---> 422 DAILY_LIMIT_EXCEEDED (rollback)
  9. Service---> UPDATE wallets (source balance - amount, target balance + amount, version + 1)
 10. Service---> INSERT ledger_entries (DEBIT -amount on source, CREDIT +amount on target)
@@ -155,13 +157,13 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
 ### 3.4 API Surface
 | Method and path | Idempotency | Success | Notable errors |
 |---|---|---|---|
-| `POST /api/v1/wallets` | Natural (`UNIQUE (customer_id, currency)`) | `201` new, `200` existing | `400`, `422` |
+| `POST /api/v1/wallets` `{customerId, currency?, timeZone?}` | Natural (`UNIQUE (customer_id, currency)`) | `201` new, `200` existing (stored `timeZone` is kept) | `400` (incl. invalid `timeZone`), `422` |
 | `POST /api/v1/wallets/{walletId}/deposits` | `Idempotency-Key` | `201`, `200` replay | `400`, `404`, `409`, `422` |
-| `POST /api/v1/transfers` | `Idempotency-Key` | `201`, `200` replay | `400`, `404`, `409`, `422` (insufficient funds, daily limit), `503` |
+| `POST /api/v1/transfers` | `Idempotency-Key` | `201`, `200` replay | `400`, `404`, `409`, `422` (insufficient funds, daily limit, currency mismatch), `503` |
 | `GET /api/v1/wallets/{walletId}` | n/a | `200` | `404` |
 | `GET /api/v1/transactions/{transactionId}` | n/a | `200` | `404` |
 
-New `ErrorCode` values required (closed set, safe messages): `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`. They map onto the existing `BusinessRuleException` (422), `ConflictException` (409), and validation (400) families.
+New `ErrorCode` values required (closed set, safe messages): `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `CURRENCY_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`. `CURRENCY_MISMATCH` (422) is raised by the domain rule `TransferRules.requireSameCurrency` with the detail `Cannot transfer between different currencies: source is 'X' and target is 'Y'`; it is dormant while `ILS` is the only supported currency and activates when a second currency is added. They map onto the existing `BusinessRuleException` (422), `ConflictException` (409), and validation (400) families.
 
 ### 3.5 Observability & Metrics
 - `LogContext` tags: `flow` (`DEPOSIT`, `P2P_TRANSFER`, `OUTBOX_RELAY`, `SETTLEMENT`), `step`, `customer_id`, `account_id` (the `wallet_id`), `idempotency_key`, `event_type`.
@@ -182,6 +184,7 @@ Purpose: current balance per customer wallet and the lock target.
 | `customer_id` | `VARCHAR(64)` | `NOT NULL` (business identifier) |
 | `currency` | `CHAR(3)` | `NOT NULL`, `CHECK (currency = 'ILS')` |
 | `wallet_type` | `VARCHAR(20)` | `NOT NULL DEFAULT 'CUSTOMER'`, `CHECK (wallet_type IN ('CUSTOMER','SYSTEM_FUNDING'))` |
+| `time_zone` | `VARCHAR(64)` | `NOT NULL DEFAULT 'Asia/Jerusalem'` (IANA zone id, validated by the API, immutable after creation) |
 | `balance` | `NUMERIC(19,4)` | `NOT NULL DEFAULT 0`, `CHECK (wallet_type = 'SYSTEM_FUNDING' OR balance >= 0)` |
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` |
@@ -275,10 +278,10 @@ Sweeper protocol:
 
 ### 5.1 Rules
 - Limit: `5,000.0000 ILS` of outgoing P2P transfers per source wallet per calendar day. Deposits are not limited.
-- Calendar day: `Asia/Jerusalem` local date (DST-aware via `ZoneId`, not a fixed offset).
-- Key: `limit:{wallet_id}:{yyyyMMdd}`. The date is computed in `Asia/Jerusalem`.
+- Calendar day: the local date in the source wallet's own `wallets.time_zone` (default `Asia/Jerusalem`; DST-aware via `ZoneId`, not a fixed offset). The zone is set at wallet creation (`timeZone`, an exact IANA region id; offsets such as `+02:00` and aliases such as `UTC+2` are rejected with `400`) and never changes, so a wallet's counter day cannot be shifted to bypass the limit. The target wallet's zone is irrelevant.
+- Key: `limit:{wallet_id}:{yyyyMMdd}`. The date is computed in the source wallet's zone.
 - Value: an integer count of `1/10,000 ILS` units (`5,000.0000` is `50,000,000`). Integers keep the Lua script free of floating point.
-- TTL: `25 h`, set when the key is created. This covers the local day plus a DST-shift margin, and old keys expire without cleanup.
+- TTL: `25 h`, set when the key is created. This covers the longest possible local day (a 25-hour DST fall-back day) in any zone, and old keys expire without cleanup.
 
 ### 5.2 Double-Check Pattern
 | Stage | Where | Operation | Purpose |

@@ -28,7 +28,8 @@ public class WalletController {
 
     @PostMapping
     public ResponseEntity<WalletResponse> create(@Valid @RequestBody CreateWalletRequest request) {
-        WalletCreation creation = walletService.createWallet(request.customerId(), request.currency());
+        WalletCreation creation = walletService.createWallet(request.customerId(), request.currency(),
+                request.timeZone());
         return ResponseEntity.status(creation.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(WalletResponse.from(creation.wallet()));
     }

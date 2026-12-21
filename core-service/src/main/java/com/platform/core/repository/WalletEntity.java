@@ -16,6 +16,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.UUID;
 
 /** Mirrors table {@code wallets} (V1__wallets.sql). Rows are inserted natively; JPA is used to lock and update. */
@@ -41,6 +42,9 @@ public class WalletEntity {
     @Column(name = "balance", nullable = false, precision = 19, scale = 4)
     private BigDecimal balance;
 
+    @Column(name = "time_zone", nullable = false, length = 64, updatable = false)
+    private String timeZone;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -55,7 +59,8 @@ public class WalletEntity {
     }
 
     public Wallet toDomain() {
-        return new Wallet(walletId, customerId, walletType, Money.of(balance, currency), version, createdAt);
+        return new Wallet(walletId, customerId, walletType, Money.of(balance, currency), version, createdAt,
+                ZoneId.of(timeZone));
     }
 
     public void applyBalance(Wallet wallet) {

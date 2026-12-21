@@ -59,6 +59,22 @@ class SchemaIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void timeZoneColumnIsNotNullAndDefaultsToJerusalemIncludingFundingWallets() {
+        UUID id = insertWallet("0");
+
+        assertThat(jdbc.queryForObject("SELECT time_zone FROM wallets WHERE wallet_id = ?", String.class, id))
+                .isEqualTo("Asia/Jerusalem");
+        assertThat(jdbc.queryForObject("SELECT time_zone FROM wallets WHERE wallet_id = ?", String.class, FUNDING_0))
+                .isEqualTo("Asia/Jerusalem");
+        assertThat(jdbc.queryForObject(
+                "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'wallets' AND column_name = 'time_zone'",
+                String.class)).isEqualTo("NO");
+        assertThat(jdbc.queryForObject(
+                "SELECT character_maximum_length FROM information_schema.columns "
+                        + "WHERE table_name = 'wallets' AND column_name = 'time_zone'", Integer.class)).isEqualTo(64);
+    }
+
+    @Test
     void customerWalletBalanceCannotBeNegative() {
         assertThatThrownBy(() -> insertWallet("-0.0001")).isInstanceOf(DataAccessException.class);
     }

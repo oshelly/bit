@@ -7,6 +7,7 @@ import com.platform.core.domain.OutboxEvent;
 import com.platform.core.domain.RequestHash;
 import com.platform.core.domain.Transaction;
 import com.platform.core.domain.TransferCommand;
+import com.platform.core.domain.TransferRules;
 import com.platform.core.domain.Wallet;
 import com.platform.core.domain.WalletType;
 import com.platform.core.domain.exception.BusinessRuleException;
@@ -26,6 +27,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -101,9 +103,12 @@ public class TransferService {
 
     private void checkIngressGate(TransferCommand command) {
         try (LogContext.Scope ignored = LogContext.withTag("step", "LIMIT_GATE")) {
-            limits.checkWithinLimit(command.sourceWalletId(), command.amount());
-            LOGGER.debug("Ingress gate passed: amount {} is within the daily limit of wallet {}",
-                    command.amount().amount().toPlainString(), command.sourceWalletId());
+            // Non-locking read: the gate only needs the immutable time zone of the source wallet.
+            ZoneId zone = wallets.findById(command.sourceWalletId())
+                    .orElseThrow(() -> ResourceNotFoundException.wallet(command.sourceWalletId())).timeZone();
+            limits.checkWithinLimit(command.sourceWalletId(), zone, command.amount());
+            LOGGER.debug("Ingress gate passed: amount {} is within the daily limit of wallet {} (zone {})",
+                    command.amount().amount().toPlainString(), command.sourceWalletId(), zone);
         } catch (BusinessRuleException e) {
             if (e.errorCode() == ErrorCode.DAILY_LIMIT_EXCEEDED) {
                 metrics.recordGateRejection(Flow.P2P_TRANSFER);
@@ -139,16 +144,21 @@ public class TransferService {
         // Both wallets locked by ONE statement in ascending wallet_id order: no lock cycle is possible.
         try (LogContext.Scope ignored = LogContext.withTag("step", "BALANCE_LOCK")) {
             List<Wallet> locked = wallets.findAllByIdForUpdate(List.of(sourceId, targetId));
-            Wallet source = find(locked, sourceId).debit(amount);
-            Wallet target = find(locked, targetId).credit(amount);
+            Wallet lockedSource = find(locked, sourceId);
+            Wallet lockedTarget = find(locked, targetId);
+            TransferRules.requireSameCurrency(lockedSource, lockedTarget);
+            LOGGER.debug("Currency check passed: both wallets hold {}", lockedSource.currency());
+            Wallet source = lockedSource.debit(amount);
+            Wallet target = lockedTarget.credit(amount);
             LOGGER.debug("Wallets locked in ascending id order; balances after the transfer: source {} -> {}, target {} -> {}",
                     sourceId, source.balance().amount().toPlainString(), targetId,
                     target.balance().amount().toPlainString());
 
             // Authoritative limit decision, serialized by the source wallet row lock held above.
             try (LogContext.Scope limitScope = LogContext.withTag("step", "LIMIT_COMMIT")) {
-                LimitReservation reservation = limits.commit(sourceId, amount);
-                LOGGER.debug("Daily limit committed in Redis (reservation {})", reservation);
+                LimitReservation reservation = limits.commit(sourceId, lockedSource.timeZone(), amount);
+                LOGGER.debug("Daily limit committed in Redis (zone {}, reservation {})",
+                        lockedSource.timeZone(), reservation);
                 registerCompensation(reservation);
             }
 

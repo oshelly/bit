@@ -30,6 +30,15 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
         return post("/api/v1/wallets", "{\"customerId\":\"" + customerId + "\"}", null);
     }
 
+    protected ResponseEntity<JsonNode> createWallet(String customerId, String timeZone) {
+        return post("/api/v1/wallets",
+                "{\"customerId\":\"" + customerId + "\",\"timeZone\":\"" + timeZone + "\"}", null);
+    }
+
+    protected UUID createWalletId(String customerId, String timeZone) {
+        return UUID.fromString(createWallet(customerId, timeZone).getBody().path("walletId").asText());
+    }
+
     protected UUID createWalletId(String customerId) {
         return UUID.fromString(createWallet(customerId).getBody().path("walletId").asText());
     }

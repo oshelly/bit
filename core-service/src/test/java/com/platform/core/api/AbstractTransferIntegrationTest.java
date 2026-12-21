@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -40,8 +41,18 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
     }
 
     protected long usedUnits(UUID wallet) {
-        String value = redis.opsForValue().get(DailyLimit.keyFor(wallet, clock.instant()));
+        return usedUnits(wallet, DailyLimit.DEFAULT_ZONE);
+    }
+
+    protected long usedUnits(UUID wallet, ZoneId zone) {
+        String value = redis.opsForValue().get(DailyLimit.keyFor(wallet, zone, clock.instant()));
         return value == null ? 0L : Long.parseLong(value);
+    }
+
+    protected UUID fundedWallet(String amount, String timeZone) {
+        UUID wallet = createWalletId(uniqueCustomer(), timeZone);
+        deposit(wallet, amount, UUID.randomUUID().toString());
+        return wallet;
     }
 
     protected int transactionCountInitiatedBy(UUID wallet) {

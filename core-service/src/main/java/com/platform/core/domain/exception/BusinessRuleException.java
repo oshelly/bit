@@ -14,4 +14,9 @@ public final class BusinessRuleException extends PlatformException {
     public BusinessRuleException(ErrorCode errorCode) {
         super(errorCode);
     }
+
+    /** {@code detail} must be built only from fixed templates and validated values (see {@link PlatformException}). */
+    public BusinessRuleException(ErrorCode errorCode, String detail) {
+        super(errorCode, detail);
+    }
 }

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 
@@ -34,12 +35,13 @@ public class WalletService {
     }
 
     /** Naturally idempotent: {@code UNIQUE (customer_id, currency)} returns the existing wallet on repeat calls. */
-    public WalletCreation createWallet(String customerId, String currency) {
+    public WalletCreation createWallet(String customerId, String currency, String timeZone) {
         long start = System.nanoTime();
         try (LogContext.Scope ignored = LogContext.withTags(Map.of(
                 "flow", Flow.WALLET_CREATION.name(), "step", "WALLET_INSERT", "customer_id", String.valueOf(customerId)))) {
-            LOGGER.debug("Wallet creation requested: customer={} currency={}", customerId, currency);
-            WalletCreation result = transactionTemplate.execute(status -> doCreate(customerId, currency));
+            LOGGER.debug("Wallet creation requested: customer={} currency={} timeZone={}", customerId, currency,
+                    timeZone == null ? "(default)" : timeZone);
+            WalletCreation result = transactionTemplate.execute(status -> doCreate(customerId, currency, timeZone));
             LOGGER.debug("Wallet creation outcome: wallet={} created={}", result.wallet().walletId(), result.created());
             metrics.record(Flow.WALLET_CREATION, Money.ILS,
                     result.created() ? Outcome.SUCCESS : Outcome.DUPLICATE_SHORT_CIRCUIT, start);
@@ -64,7 +66,7 @@ public class WalletService {
         return wallet;
     }
 
-    private WalletCreation doCreate(String customerId, String currency) {
+    private WalletCreation doCreate(String customerId, String currency, String timeZone) {
         if (customerId == null || customerId.isBlank()) {
             throw InvalidRequestException.field("customerId", "must not be blank");
         }
@@ -72,10 +74,12 @@ public class WalletService {
             throw InvalidRequestException.field("customerId", "must be at most 64 characters");
         }
         Money.of(BigDecimal.ZERO, currency == null ? Money.ILS : currency);
+        ZoneId zone = Wallet.parseTimeZone(timeZone);
+        LOGGER.debug("Resolved wallet time zone: {}", zone);
         if (FundingWallets.isReservedCustomerId(customerId)) {
             throw new BusinessRuleException();
         }
-        Wallet candidate = Wallet.newCustomerWallet(customerId);
+        Wallet candidate = Wallet.newCustomerWallet(customerId, zone);
         boolean created = wallets.insertIfAbsent(candidate);
         Wallet stored = wallets.findByCustomerIdAndCurrency(customerId, Money.ILS)
                 .orElseThrow(ResourceNotFoundException::new);

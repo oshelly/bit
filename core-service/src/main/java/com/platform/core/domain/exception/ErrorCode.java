@@ -7,6 +7,7 @@ public enum ErrorCode {
     BUSINESS_RULE_VIOLATION("The request violates a business rule."),
     INSUFFICIENT_FUNDS("Insufficient funds for this operation."),
     DAILY_LIMIT_EXCEEDED("Daily transfer limit exceeded."),
+    CURRENCY_MISMATCH("Source and target wallets must use the same currency."),
     RESOURCE_NOT_FOUND("The requested resource was not found."),
     CONFLICT("The request conflicts with the current state."),
     IDEMPOTENCY_KEY_REUSED("Idempotency-Key was already used with a different request."),

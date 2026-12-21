@@ -16,6 +16,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -44,8 +45,9 @@ public class RedisDailyLimitStore implements DailyLimitStore {
     }
 
     @Override
-    public void checkWithinLimit(UUID walletId, Money amount) {
-        String key = DailyLimit.keyFor(walletId, clock.instant());
+    public void checkWithinLimit(UUID walletId, ZoneId timeZone, Money amount) {
+        String key = DailyLimit.keyFor(walletId, timeZone, clock.instant());
+        LOGGER.debug("Limit gate read: zone={} key={}", timeZone, key);
         String value = guarded(() -> redis.opsForValue().get(key));
         long used = value == null ? 0L : Long.parseLong(value);
         if (used + DailyLimit.toUnits(amount) > DailyLimit.limitUnits()) {
@@ -54,8 +56,9 @@ public class RedisDailyLimitStore implements DailyLimitStore {
     }
 
     @Override
-    public LimitReservation commit(UUID walletId, Money amount) {
-        String key = DailyLimit.keyFor(walletId, clock.instant());
+    public LimitReservation commit(UUID walletId, ZoneId timeZone, Money amount) {
+        String key = DailyLimit.keyFor(walletId, timeZone, clock.instant());
+        LOGGER.debug("Limit commit: zone={} key={}", timeZone, key);
         long units = DailyLimit.toUnits(amount);
         Long result = guarded(() -> redis.execute(commitScript, List.of(key), Long.toString(units),
                 Long.toString(DailyLimit.limitUnits()), Long.toString(DailyLimit.TTL_SECONDS)));

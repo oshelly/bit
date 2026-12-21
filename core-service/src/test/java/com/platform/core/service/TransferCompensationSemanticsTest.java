@@ -58,7 +58,8 @@ class TransferCompensationSemanticsTest {
         when(transactions.findByIdempotencyKey(any(), any())).thenReturn(Optional.empty());
         when(transactions.insertIfAbsent(any(Transaction.class))).thenReturn(true);
         when(wallets.findAllByIdForUpdate(any())).thenReturn(List.of(source, target));
-        when(limits.commit(any(), any())).thenReturn(reservation);
+        when(wallets.findById(sourceId)).thenReturn(Optional.of(source));
+        when(limits.commit(any(), any(), any())).thenReturn(reservation);
     }
 
     private TransferService serviceWith(Supplier<RuntimeException> commitFailure) {
@@ -90,6 +91,22 @@ class TransferCompensationSemanticsTest {
 
     private void transfer(TransferService service) {
         service.transfer(sourceId, targetId, Money.ils("10"), "key-1");
+    }
+
+    @Test
+    void gateAndCommitUseTheSourceWalletTimeZone() {
+        java.time.ZoneId tokyo = java.time.ZoneId.of("Asia/Tokyo");
+        Wallet source = Wallet.newCustomerWallet("s", tokyo).credit(Money.ils("100"));
+        Wallet target = Wallet.newCustomerWallet("t", java.time.ZoneId.of("America/New_York"));
+        sourceId = source.walletId();
+        targetId = target.walletId();
+        when(wallets.findById(sourceId)).thenReturn(Optional.of(source));
+        when(wallets.findAllByIdForUpdate(any())).thenReturn(List.of(source, target));
+
+        transfer(serviceWith(null));
+
+        verify(limits).checkWithinLimit(sourceId, tokyo, Money.ils("10"));
+        verify(limits).commit(sourceId, tokyo, Money.ils("10"));
     }
 
     @Test
@@ -126,7 +143,7 @@ class TransferCompensationSemanticsTest {
 
     @Test
     void failureBeforeTheLimitCommitNeverCompensates() {
-        when(limits.commit(any(), any())).thenThrow(
+        when(limits.commit(any(), any(), any())).thenThrow(
                 com.platform.core.domain.exception.ExternalDependencyException.unavailable());
 
         assertThatThrownBy(() -> transfer(serviceWith(null)))

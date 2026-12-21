@@ -48,6 +48,12 @@ class ErrorCodeMappingTest {
     }
 
     @Test
+    void currencyMismatchMapsToUnprocessableEntityWithBothCurrencies() throws Exception {
+        assertProblem("/codes/currency-mismatch", 422, "CURRENCY_MISMATCH",
+                "Cannot transfer between different currencies: source is 'ILS' and target is 'USD'");
+    }
+
+    @Test
     void idempotencyKeyRequiredMapsToBadRequest() throws Exception {
         assertProblem("/codes/key-required", 400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required");
     }
@@ -83,6 +89,12 @@ class ErrorCodeMappingTest {
         @GetMapping("/daily-limit")
         void dailyLimit() {
             throw new BusinessRuleException(ErrorCode.DAILY_LIMIT_EXCEEDED);
+        }
+
+        @GetMapping("/currency-mismatch")
+        void currencyMismatch() {
+            throw new BusinessRuleException(ErrorCode.CURRENCY_MISMATCH,
+                    "Cannot transfer between different currencies: source is 'ILS' and target is 'USD'");
         }
 
         @GetMapping("/key-required")

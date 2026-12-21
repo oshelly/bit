@@ -82,7 +82,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | Class | Layer | Single Responsibility | Key Dependencies |
 |---|---|---|---|
 | `Money` | domain | Immutable `ILS` amount, scale 4, rejects >4 decimals, other currencies, and 12+ integer digits | `InvalidRequestException` |
-| `Wallet` | domain | Immutable wallet snapshot; `credit`/`debit` return new instances; customer wallets cannot go negative | `Money`, `WalletType`, `FundingWallets`, `BusinessRuleException` |
+| `Wallet` | domain | Immutable wallet snapshot; `credit`/`debit` return new instances; customer wallets cannot go negative; carries an immutable `ZoneId timeZone` (`parseTimeZone` accepts only exact IANA region ids) | `Money`, `WalletType`, `FundingWallets`, `DailyLimit`, `BusinessRuleException`, `InvalidRequestException` |
 | `WalletType` | domain | Enum `CUSTOMER`, `SYSTEM_FUNDING` | none |
 | `FundingWallets` | domain | 16 deterministic funding wallet ids, shard selection `floorMod(hashCode, 16)`, reserved customer-id prefix check | `InvalidRequestException` |
 | `Transaction` | domain | Record of a business transaction, its idempotency data, `failureReason` and `reversesTransactionId`; factories `pendingDeposit`, `pendingTransfer`, `reversalOf` (COMPLETED, key `reversal:<originalId>`, initiated by the original recipient) | `Money`, `TransactionType`, `TransactionStatus` |
@@ -99,16 +99,17 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `SettlementPolicy` | domain | Interface `accepts(Transaction)`: decides whether simulated settlement succeeds | `Transaction` |
 | `RequestHash` | domain | SHA-256 fingerprint of a canonical deposit, transfer or reversal request to detect idempotency-key reuse | `Money` |
 | `TransferCommand` | domain | Validated transfer request: ids and positive amount (400), source differs from target (422) | `Money`, `InvalidRequestException`, `BusinessRuleException` |
-| `DailyLimit` | domain | Limit constants (`5,000.0000 ILS`, `Asia/Jerusalem`, 25h TTL), Redis key `limit:{walletId}:{yyyyMMdd}`, money to 1/10,000 units | `Money` |
+| `DailyLimit` | domain | Limit constants (`5,000.0000 ILS`, `DEFAULT_ZONE = Asia/Jerusalem`, 25h TTL), Redis key `limit:{walletId}:{yyyyMMdd}` via `keyFor(walletId, zone, instant)` using the wallet's own zone, money to 1/10,000 units | `Money` |
+| `TransferRules` | domain | Pure cross-wallet transfer invariant `requireSameCurrency` (`CURRENCY_MISMATCH`, 422); called by `TransferService` right after both wallets are locked | `Wallet`, `BusinessRuleException` |
 | `LimitReservation` | domain | Record `(key, units)` of a confirmed counter increment; the only thing compensation may undo | none |
 
 ### 2.2 `com.platform.core.domain.exception`
 | Class | Layer | Single Responsibility | Key Dependencies |
 |---|---|---|---|
 | `PlatformException` | domain | Unchecked root; carries a closed `ErrorCode` and exposes only its safe message | `ErrorCode` |
-| `ErrorCode` | domain | Closed set of error codes with safe client messages (`INVALID_REQUEST`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `BUSINESS_RULE_VIOLATION`, `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `EXTERNAL_DEPENDENCY_FAILURE`, `EXTERNAL_DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`) | none |
+| `ErrorCode` | domain | Closed set of error codes with safe client messages (`INVALID_REQUEST`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `BUSINESS_RULE_VIOLATION`, `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `CURRENCY_MISMATCH`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `EXTERNAL_DEPENDENCY_FAILURE`, `EXTERNAL_DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`) | none |
 | `InvalidRequestException` | domain | Input errors, HTTP 400. Carries a safe, specific `detail()` and an `errors()` field map built by factories (`field`, `unsupportedValue`, `invalidType`, `missingHeader`, `missingParameter`, `validationFailed`, `malformedBody`); echoed client values are sanitized and truncated to 20 characters | `PlatformException` |
-| `BusinessRuleException` | domain | Business rule violations, HTTP 422 (default `BUSINESS_RULE_VIOLATION`, or `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`) | `PlatformException` |
+| `BusinessRuleException` | domain | Business rule violations, HTTP 422 (default `BUSINESS_RULE_VIOLATION`, or `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `CURRENCY_MISMATCH` with a specific detail) | `PlatformException` |
 | `ResourceNotFoundException` | domain | Missing resources, HTTP 404; factories `wallet(id)` and `transaction(id)` carry a specific `detail` naming the id (`PlatformException.detail()` defaults to the code's safe message) | `PlatformException` |
 | `ConflictException` | domain | State conflicts, HTTP 409 (default `CONFLICT`, or `IDEMPOTENCY_KEY_REUSED`) | `PlatformException` |
 | `ExternalDependencyException` | domain | Dependency failure 502 or unavailable 503 | `PlatformException` |
@@ -117,7 +118,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | Class | Layer | Single Responsibility | Key Dependencies |
 |---|---|---|---|
 | `WalletStore` | domain port | Insert-if-absent, find by customer or id, type-only lookup, `FOR UPDATE` load, ordered multi-wallet lock (`findAllByIdForUpdate`), save balance, atomic funding debit | `Wallet`, `Money`, `WalletType` |
-| `DailyLimitStore` | domain port | Ingress gate `checkWithinLimit` (read-only), atomic `commit` returning a `LimitReservation`, `compensate` | `Money`, `LimitReservation` |
+| `DailyLimitStore` | domain port | Ingress gate `checkWithinLimit(walletId, zone, amount)` (read-only), atomic `commit(walletId, zone, amount)` returning a `LimitReservation`, `compensate` | `Money`, `LimitReservation` |
 | `TransactionStore` | domain port | `insertIfAbsent` on `(initiator_wallet_id, idempotency_key)` (also stores `reverses_transaction_id`), lookup by key, lookup by id, `markCompletedIfPending`, `markFailedIfPending` (state-machine guarded `UPDATE`s) | `Transaction` |
 | `LedgerStore` | domain port | Append one ledger entry with its `balance_after` | `LedgerEntryDraft`, `Money` |
 | `OutboxStore` | domain port | Append an event; `claimBatch` (lease, `SKIP LOCKED`), `markPublished`, `recordFailure` (backoff or `DEAD`), `countPending` | `OutboxEvent`, `ClaimedOutboxEvent`, `OutboxRetryPolicy`, `OutboxStatus` |
@@ -163,7 +164,7 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `TransactionController` | api | `GET /api/v1/transactions/{transactionId}` | `TransactionQueryService` |
 | `TransactionResponse` | api | Transaction view: type, status, wallets, amount, `failureReason`, `reversesTransactionId` | `Transaction` |
 | `GlobalExceptionHandler` | api | Maps `PlatformException` families and framework errors to RFC-7807 `ProblemDetail` with `errorCode` and `tid`. Every 4xx is logged once at `WARN "API error [CODE]: detail"` with the `TID` in the MDC. Every 400 (domain, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`) returns a specific `detail` plus an `errors` map; a 404 names the missing resource and id (`ResourceNotFoundException.wallet(id)`, `.transaction(id)`), never raw exception text, class names, SQL or request values | `ErrorCode`, `InvalidRequestException`, `LogContext` |
-| `CreateWalletRequest`, `WalletResponse` | api | Wallet request and response records | `Wallet` |
+| `CreateWalletRequest`, `WalletResponse` | api | Wallet request (`customerId`, `currency?`, `timeZone?`) and response (adds `timeZone`) records | `Wallet` |
 | `DepositRequest`, `DepositResponse` | api | Deposit request and response records | `Transaction` |
 
 ### 2.7 `com.platform.core.config` and bootstrap
@@ -198,7 +199,8 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | Test | Covers |
 |---|---|
 | `MoneyTest`, `WalletTest`, `TransactionStatusTest`, `LedgerPostingTest` | Pure domain rules, funding shards, request hash |
-| `ErrorCodeMappingTest` | HTTP status, `errorCode`, `tid`, safe detail per exception family |
+| `ErrorCodeMappingTest` | HTTP status, `errorCode`, `tid`, safe detail per exception family (incl. `CURRENCY_MISMATCH` 422) |
+| `TransferRulesTest` | Same-currency rule and its `CURRENCY_MISMATCH` detail |
 | `TransferExistingWalletsIntegrationTest` | Regression: transfers between existing wallets never answer 404; unfunded source is 422; unknown source or target is a 404 naming the wallet id |
 | `HttpDebugLoggingFilterTest`, `VerboseLoggingDefaultsTest` | Debug filter logging, MDC, pass-through, debug-off, skipped paths, truncation, failing chain; verbose `application.yml` defaults |
 | `GlobalExceptionHandlerTest` | Exact 400 `detail` and `errors` map for every source (validation, domain field, header, parameter, path type, malformed body, hostile value), no leaked internals, the single `WARN` log line with `TID`, no `WARN` for 422 or 404 |
@@ -209,8 +211,8 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 | `DepositApiIntegrationTest` | Double-entry, idempotent replay, key reuse 409, concurrency, reconciliation, metrics |
 | `AbstractIntegrationTest`, `AbstractApiIntegrationTest` | Singleton PostgreSQL, Kafka, and Redis containers; HTTP helpers |
 | `CoreServiceApplicationTests` | Health and OpenAPI smoke |
-| `DailyLimitTest`, `TransferCommandTest`, `TransferPostingTest` | Limit key and DST day boundaries, transfer validation, transfer posting and hash |
-| `RedisDailyLimitStoreIntegrationTest` | Lua atomicity, exact limit, TTL set once, compensation by reservation key, day rollover, 50-thread race |
+| `DailyLimitTest`, `TransferCommandTest`, `TransferPostingTest` | Limit key and DST day boundaries per zone (Jerusalem, New York, Tokyo), transfer validation, transfer posting and hash |
+| `RedisDailyLimitStoreIntegrationTest` | Lua atomicity, exact limit, TTL set once, compensation by reservation key, day rollover, per-zone counters and reset at the wallet's local midnight, 50-thread race |
 | `TransferCompensationSemanticsTest` | Compensation fires only on a definitive rollback, never on an unknown commit outcome (stub transaction manager) |
 | `TransferApiIntegrationTest` | Transfer happy path, replay, key reuse, insufficient funds, limit, replay at the limit, metrics |
 | `TransferConcurrencyIntegrationTest` | A to B and B to A deadlock-free, wallet drain, daily limit race with counter equal to ledger, duplicate keys, platform invariants |
@@ -235,10 +237,11 @@ Status: Milestone 3 complete (Slice 3B GREEN, 198 tests): outbox sweeper, settle
 
 ### 3.1 Create Wallet
 ```text
-POST /api/v1/wallets {customerId, currency?}
+POST /api/v1/wallets {customerId, currency?, timeZone?}
   ---> WalletController.create
   ---> WalletService.createWallet            [TransactionTemplate, metrics flow=WALLET_CREATION, LogContext customer_id/flow/step]
-  ---> domain: Money.of(0, currency) (ILS only), FundingWallets.isReservedCustomerId, Wallet.newCustomerWallet
+  ---> domain: Money.of(0, currency) (ILS only), Wallet.parseTimeZone (null = Asia/Jerusalem; unknown id: 400 INVALID_REQUEST "timeZone: ..."),
+       FundingWallets.isReservedCustomerId, Wallet.newCustomerWallet(customerId, zone)
   ---> WalletStore.insertIfAbsent            ---> WalletStoreAdapter ---> INSERT wallets ... ON CONFLICT (customer_id, currency) DO NOTHING
   ---> WalletStore.findByCustomerIdAndCurrency ---> WalletJpaRepository ---> SELECT wallets
   <--- 201 (created) | 200 (existing)   Errors: 400 INVALID_REQUEST / VALIDATION_FAILED, 422 BUSINESS_RULE_VIOLATION
@@ -279,14 +282,16 @@ POST /api/v1/transfers {sourceWalletId, targetWalletId, amount}   Header: Idempo
   ---> TransferService.transfer               [metrics flow=P2P_TRANSFER, LogContext account_id/idempotency_key/flow/step]
        IdempotencyKeys.require ---> TransferCommand.of (400 / 422 self-transfer) ---> RequestHash.transfer
   1. Replay first:    TransactionStore.findByIdempotencyKey(source, key)    same hash: 200 | different hash: 409
-  2. Ingress gate:    DailyLimitStore.checkWithinLimit ---> Redis GET limit:{source}:{yyyyMMdd}
+  2. Ingress gate:    WalletStore.findById(source) (no lock, for time_zone) ---> DailyLimitStore.checkWithinLimit(source, zone, amount)
+                      ---> Redis GET limit:{source}:{yyyyMMdd in the source wallet's zone}
                       over limit: 422 DAILY_LIMIT_EXCEEDED (counter payments.limit.gate.rejections.total) | Redis down: 503
   3. TransactionTemplate (single local ACID transaction):
        a. WalletStore.findTypeById x2                        404 unless both are CUSTOMER wallets
        b. TransactionStore.insertIfAbsent                    INSERT transactions ... ON CONFLICT DO NOTHING (conflict: replay path)
        c. WalletStore.findAllByIdForUpdate([s, t])           ONE statement: SELECT wallets WHERE wallet_id IN (...) ORDER BY wallet_id ASC FOR UPDATE
-       d. Wallet.debit(source) / Wallet.credit(target)       422 INSUFFICIENT_FUNDS before any Redis call
-       e. DailyLimitStore.commit                             ---> Redis Lua (atomic check + INCRBY + TTL 25h) under the source row lock
+       d. TransferRules.requireSameCurrency(source, target)  422 CURRENCY_MISMATCH before any balance change or Redis call
+          Wallet.debit(source) / Wallet.credit(target)       422 INSUFFICIENT_FUNDS before any Redis call
+       e. DailyLimitStore.commit(source, source.timeZone, amount) ---> Redis Lua (atomic check + INCRBY + TTL 25h) under the source row lock
                                                              over limit: 422 | Redis failure: 503 (outcome unknown, never compensated)
        f. registerCompensation(LimitReservation)             afterCompletion(STATUS_ROLLED_BACK) ---> DailyLimitStore.compensate ---> Redis DECRBY
        g. WalletStore.saveBalance x2 ---> LedgerPosting.transfer ---> LedgerStore.append x2 ---> OutboxStore.append (TRANSFER_CREATED)
@@ -351,7 +356,7 @@ GET /api/v1/transactions/{transactionId}
 
 | Flyway file | Table | Mapped by | Notes |
 |---|---|---|---|
-| `V1__wallets.sql` | `wallets` | `WalletEntity` (JPA, `ddl-auto=validate`) | `CHECK (wallet_type = 'SYSTEM_FUNDING' OR balance >= 0)`, `UNIQUE (customer_id, currency)`, seeds 16 funding wallets |
+| `V1__wallets.sql` | `wallets` | `WalletEntity` (JPA, `ddl-auto=validate`) | `CHECK (wallet_type = 'SYSTEM_FUNDING' OR balance >= 0)`, `UNIQUE (customer_id, currency)`, `time_zone VARCHAR(64) NOT NULL DEFAULT 'Asia/Jerusalem'` (immutable, `updatable = false`), seeds 16 funding wallets |
 | `V2__transactions.sql` | `transactions` | `TransactionStoreAdapter` (JDBC) | `UNIQUE (initiator_wallet_id, idempotency_key)`, status state machine check, partial index on `PENDING`; `uq_transactions_reverses` (partial unique on `reverses_transaction_id`: a transaction is reversed at most once) |
 | `V3__ledger_entries.sql` | `ledger_entries` | `LedgerStoreAdapter` (JDBC) | Signed amounts, `UNIQUE (transaction_id, entry_type)`, immutability trigger, deferred zero-sum trigger |
 | `V4__outbox_events.sql` | `outbox_events` | `OutboxStoreAdapter` (JDBC) | `locked_until`, `retry_count`, `tid` (request correlation id), partial claim index |

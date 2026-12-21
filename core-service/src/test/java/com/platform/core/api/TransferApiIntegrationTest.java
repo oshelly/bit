@@ -8,7 +8,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import com.platform.core.domain.DailyLimit;
+
 import java.math.BigDecimal;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,6 +54,38 @@ class TransferApiIntegrationTest extends AbstractTransferIntegrationTest {
                 String.class, txId)).isEqualTo("TRANSFER_CREATED");
         assertThat(usedUnits(source)).isEqualTo(2_502_500L);
         assertThat(usedUnits(target)).isZero();
+    }
+
+    @Test
+    void dailyLimitCounterIsKeyedByTheSourceWalletTimeZone() {
+        // Kiritimati (UTC+14) and Pago Pago (UTC-11) are 25 hours apart: their local dates always differ.
+        ZoneId ahead = ZoneId.of("Pacific/Kiritimati");
+        ZoneId behind = ZoneId.of("Pacific/Pago_Pago");
+        UUID aheadSource = fundedWallet("100", ahead.getId());
+        UUID behindSource = fundedWallet("100", behind.getId());
+        UUID target = fundedWallet("0");
+
+        transfer(aheadSource, target, "10", UUID.randomUUID().toString());
+        transfer(behindSource, target, "20", UUID.randomUUID().toString());
+
+        assertThat(usedUnits(aheadSource, ahead)).isEqualTo(100_000L);
+        assertThat(usedUnits(behindSource, behind)).isEqualTo(200_000L);
+        String aheadDay = DailyLimit.keyFor(aheadSource, ahead, clock.instant()).replaceAll(".*:", "");
+        String behindDay = DailyLimit.keyFor(behindSource, behind, clock.instant()).replaceAll(".*:", "");
+        assertThat(aheadDay).isNotEqualTo(behindDay);
+    }
+
+    @Test
+    void transferBetweenWalletsOfDifferentTimeZonesCountsOnlyAgainstTheSourceZone() {
+        ZoneId sourceZone = ZoneId.of("Asia/Tokyo");
+        UUID source = fundedWallet("100", sourceZone.getId());
+        UUID target = fundedWallet("0", "America/New_York");
+
+        ResponseEntity<JsonNode> response = transfer(source, target, "30", UUID.randomUUID().toString());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(usedUnits(source, sourceZone)).isEqualTo(300_000L);
+        assertThat(usedUnits(target, ZoneId.of("America/New_York"))).isZero();
     }
 
     @Test

@@ -201,7 +201,8 @@ public class GlobalExceptionHandler {
     private HttpStatus statusFor(ErrorCode errorCode) {
         return switch (errorCode) {
             case INVALID_REQUEST, VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED -> HttpStatus.BAD_REQUEST;
-            case BUSINESS_RULE_VIOLATION, INSUFFICIENT_FUNDS, DAILY_LIMIT_EXCEEDED -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case BUSINESS_RULE_VIOLATION, INSUFFICIENT_FUNDS, DAILY_LIMIT_EXCEEDED, CURRENCY_MISMATCH ->
+                    HttpStatus.UNPROCESSABLE_ENTITY;
             case RESOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case CONFLICT, IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
             case EXTERNAL_DEPENDENCY_FAILURE -> HttpStatus.BAD_GATEWAY;

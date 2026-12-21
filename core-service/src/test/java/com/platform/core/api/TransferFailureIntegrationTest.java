@@ -87,7 +87,7 @@ class TransferFailureIntegrationTest extends AbstractTransferIntegrationTest {
     void failedLimitCommitIsNotCompensatedBecauseItsOutcomeIsUnknown() {
         UUID source = fundedWallet("100");
         UUID target = fundedWallet("0");
-        doThrow(ExternalDependencyException.unavailable()).when(limitStore).commit(any(), any());
+        doThrow(ExternalDependencyException.unavailable()).when(limitStore).commit(any(), any(), any());
 
         ResponseEntity<JsonNode> response = transfer(source, target, "40", UUID.randomUUID().toString());
 
@@ -102,13 +102,13 @@ class TransferFailureIntegrationTest extends AbstractTransferIntegrationTest {
     void redisUnavailableAtTheIngressGateFailsClosedWithoutSideEffects() {
         UUID source = fundedWallet("100");
         UUID target = fundedWallet("0");
-        doThrow(ExternalDependencyException.unavailable()).when(limitStore).checkWithinLimit(any(), any());
+        doThrow(ExternalDependencyException.unavailable()).when(limitStore).checkWithinLimit(any(), any(), any());
 
         ResponseEntity<JsonNode> response = transfer(source, target, "40", UUID.randomUUID().toString());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(balanceOf(source)).isEqualByComparingTo("100");
         assertThat(transactionCountInitiatedBy(source)).isEqualTo(1);
-        verify(limitStore, never()).commit(any(), any());
+        verify(limitStore, never()).commit(any(), any(), any());
     }
 }
