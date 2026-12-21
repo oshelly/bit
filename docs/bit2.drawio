@@ -1,0 +1,34 @@
+<mxfile host="app.diagrams.net" version="24.7.17" type="device">
+  <diagram id="db-erd" name="Database ERD">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="u" value="&lt;b&gt;users (V1)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; user_id : UUID&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; phone_number : VARCHAR(20) [E.164]&lt;br&gt;full_name : VARCHAR(120)&lt;br&gt;password_hash : VARCHAR(255) [BCrypt(12)]&lt;br&gt;time_zone : VARCHAR(64)&lt;br&gt;created_at : TIMESTAMPTZ" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="260" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="w" value="&lt;b&gt;wallets (V2)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; wallet_id : UUID&lt;br&gt;&lt;b&gt;FK,UQ&lt;/b&gt; user_id : UUID (NULL for SYSTEM)&lt;br&gt;wallet_type : VARCHAR(20)&lt;br&gt;currency : CHAR(3) ['ILS']&lt;br&gt;balance : NUMERIC(19,4) [&amp;gt;= 0]&lt;br&gt;version : BIGINT" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="390" y="30" width="260" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="pr" value="&lt;b&gt;payment_requests (V5)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; request_id : UUID&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; requester_id : UUID -&amp;gt; users&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; payer_id : UUID -&amp;gt; users&lt;br&gt;amount : NUMERIC(19,4)&lt;br&gt;currency : CHAR(3) ['ILS']&lt;br&gt;note : VARCHAR(255)&lt;br&gt;status : PENDING | ACCEPTED | REJECTED&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; transaction_id : UUID (Nullable)&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; (requester_id, idempotency_key)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="240" width="280" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="tx" value="&lt;b&gt;transactions (V3)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; transaction_id : UUID&lt;br&gt;type : DEPOSIT | TRANSFER | REVERSAL&lt;br&gt;status : PENDING | COMPLETED | FAILED&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; initiator / source / target_wallet_id&lt;br&gt;amount : NUMERIC(19,4)&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; (initiator_wallet_id, idempotency_key)&lt;br&gt;request_hash : VARCHAR(64) [SHA-256]&lt;br&gt;&lt;b&gt;FK,UQ&lt;/b&gt; reverses_transaction_id : UUID" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="390" y="240" width="290" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="le" value="&lt;b&gt;ledger_entries (V4)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; entry_id : BIGINT IDENTITY&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; transaction_id : UUID&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; wallet_id : UUID&lt;br&gt;entry_type : DEBIT | CREDIT&lt;br&gt;amount : NUMERIC(19,4) [Zero-Sum Trigger]&lt;br&gt;balance_after : NUMERIC(19,4)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="760" y="100" width="270" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="ob" value="&lt;b&gt;outbox_events (V6)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; event_id : UUID&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; transaction_id : UUID&lt;br&gt;event_type : VARCHAR(40)&lt;br&gt;payload : JSONB&lt;br&gt;status : PENDING | PUBLISHED | DEAD&lt;br&gt;locked_until, retry_count, tid" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="760" y="300" width="270" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="r1" value="1 : 1" edge="1" parent="1" source="u" target="w"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="r2" value="1 : N" edge="1" parent="1" source="u" target="pr"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="r3" value="1 : 1" edge="1" parent="1" source="pr" target="tx"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="r4" value="1 : N" edge="1" parent="1" source="w" target="tx"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="r5" value="1 : 2" edge="1" parent="1" source="tx" target="le"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="r6" value="1 : N" edge="1" parent="1" source="tx" target="ob"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

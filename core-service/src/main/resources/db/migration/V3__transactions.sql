@@ -40,3 +40,8 @@ CREATE INDEX idx_transactions_pending ON transactions (created_at) WHERE status 
 -- A transaction can be reversed at most once, even under concurrent or redelivered settlement events.
 CREATE UNIQUE INDEX uq_transactions_reverses
     ON transactions (reverses_transaction_id) WHERE reverses_transaction_id IS NOT NULL;
+
+-- Per-wallet history: WHERE source_wallet_id = :w OR target_wallet_id = :w ORDER BY created_at DESC
+-- (PostgreSQL combines the two indexes with a BitmapOr).
+CREATE INDEX idx_transactions_source_created ON transactions (source_wallet_id, created_at DESC);
+CREATE INDEX idx_transactions_target_created ON transactions (target_wallet_id, created_at DESC);

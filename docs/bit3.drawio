@@ -1,0 +1,33 @@
+<mxfile host="app.diagrams.net" version="24.7.17" type="device">
+  <diagram id="seq-flow" name="Transfer &amp; Settlement Flow">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="s1" value="&lt;b&gt;1. Authenticated Sender (JWT)&lt;/b&gt;&lt;br&gt;POST /api/v1/transfers (recipientPhone, amount, Idempotency-Key)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="60" y="30" width="440" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;2. Semantic Idempotency Guard&lt;/b&gt;&lt;br&gt;Lookup (initiator_wallet_id, idempotency_key) + SHA-256 request_hash&lt;br&gt;[Match -&amp;gt; 200 Replay | Hash Mismatch -&amp;gt; 409 Conflict]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="60" y="120" width="440" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;3. Deterministic Wallet Lock &amp;amp; Domain Validation&lt;/b&gt;&lt;br&gt;SELECT ... WHERE wallet_id IN (src, dst) ORDER BY wallet_id ASC FOR UPDATE&lt;br&gt;Validate: Not Self-Transfer, Same-Currency (ILS), Balance &amp;gt;= Amount" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="220" width="440" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;4. Single ACID Commit (PostgreSQL)&lt;/b&gt;&lt;br&gt;Update Wallets + Insert Transaction (PENDING) + 2 Ledger Entries (Zero-Sum)&lt;br&gt;+ Insert Outbox Event (PENDING) -&amp;gt; Return HTTP 201 Created Immediately" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="60" y="320" width="440" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;5. Outbox Sweeper (@Scheduled)&lt;/b&gt;&lt;br&gt;FOR UPDATE SKIP LOCKED + Lease -&amp;gt; Publish to Kafka (transactions.settlement)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="60" y="425" width="440" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="s6" value="&lt;b&gt;6. SettlementConsumer (Kafka 4.0)&lt;/b&gt;&lt;br&gt;Accepted -&amp;gt; Idempotent PENDING to COMPLETED&lt;br&gt;Rejected -&amp;gt; Compensating Reversal (or Route to DLT if Recipient Spent)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="60" y="515" width="440" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="s1" target="s2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="s2" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="s3" target="s4"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="s4" target="s5"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="s5" target="s6"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

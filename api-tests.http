@@ -221,15 +221,14 @@ Accept: application/json
     });
 %}
 
-### Transfer (mandatory Idempotency-Key; 201 first call, 200 on identical retry; source must be MY wallet)
+### Transfer by recipient phone number (mandatory Idempotency-Key; 201 first call, 200 on identical retry; the sender is the JWT user)
 POST http://localhost:8080/api/v1/transfers
 Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
 {
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{targetWalletId}}",
+  "recipientPhoneNumber": "{{targetPhone}}",
   "amount": 25.25
 }
 
@@ -238,26 +237,50 @@ Idempotency-Key: {{$uuid}}
         client.assert(response.status === 201, "Expected HTTP 201");
         client.assert(response.body.status === "PENDING", "Expected PENDING transaction");
         client.assert(parseFloat(response.body.amount) === 25.25, "Expected amount 25.25");
+        client.assert(response.body.sourceWalletId === client.global.get("walletId"), "Sender wallet comes from the token");
+        client.assert(response.body.targetWalletId === client.global.get("targetWalletId"), "Recipient wallet resolved by phone");
         client.global.set("transferTxId", response.body.transactionId);
     });
 %}
 
-### Transfer from someone else's wallet (403 ACCESS_DENIED: the target user tries to spend the sender's money)
+### Transfer using the local 05 phone format and an explicit currency (201: same recipient, ILS is the only supported currency)
+< {%
+    client.global.set("targetLocalPhone", "0" + client.global.get("targetPhone").substring(4));
+%}
 POST http://localhost:8080/api/v1/transfers
-Authorization: Bearer {{targetToken}}
+Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
 {
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{targetWalletId}}",
+  "recipientPhoneNumber": "{{targetLocalPhone}}",
+  "amount": 1,
+  "currency": "ILS"
+}
+
+> {%
+    client.test("Local format resolves the same recipient", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.targetWalletId === client.global.get("targetWalletId"), "Same recipient wallet");
+    });
+%}
+
+### Transfer to an unregistered phone (404 naming the phone number)
+POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "recipientPhoneNumber": "+972590000000",
   "amount": 1
 }
 
 > {%
-    client.test("Ownership enforced", function() {
-        client.assert(response.status === 403, "Expected HTTP 403");
-        client.assert(response.body.errorCode === "ACCESS_DENIED", "Expected ACCESS_DENIED");
+    client.test("Unknown recipient", function() {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert(response.body.errorCode === "RESOURCE_NOT_FOUND", "Expected RESOURCE_NOT_FOUND");
+        client.assert(response.body.detail.indexOf("+972590000000") >= 0, "Expected the phone number in the detail");
     });
 %}
 
@@ -267,8 +290,7 @@ Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 
 {
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{targetWalletId}}",
+  "recipientPhoneNumber": "{{targetPhone}}",
   "amount": 1
 }
 
@@ -279,25 +301,6 @@ Content-Type: application/json
     });
 %}
 
-### Transfer above the daily limit of 5,000.0000 ILS (422 DAILY_LIMIT_EXCEEDED)
-POST http://localhost:8080/api/v1/transfers
-Authorization: Bearer {{senderToken}}
-Content-Type: application/json
-Idempotency-Key: {{$uuid}}
-
-{
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{targetWalletId}}",
-  "amount": 5000.01
-}
-
-> {%
-    client.test("Daily limit enforced", function() {
-        client.assert(response.status === 422, "Expected HTTP 422");
-        client.assert(response.body.errorCode === "DAILY_LIMIT_EXCEEDED", "Expected DAILY_LIMIT_EXCEEDED");
-    });
-%}
-
 ### Transfer more than the balance (422 INSUFFICIENT_FUNDS)
 POST http://localhost:8080/api/v1/transfers
 Authorization: Bearer {{senderToken}}
@@ -305,9 +308,8 @@ Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
 {
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{targetWalletId}}",
-  "amount": 2000
+  "recipientPhoneNumber": "{{targetPhone}}",
+  "amount": 20000
 }
 
 > {%
@@ -317,22 +319,39 @@ Idempotency-Key: {{$uuid}}
     });
 %}
 
-### Self transfer (422 BUSINESS_RULE_VIOLATION)
+### Transfer to my own phone number (422 SELF_TRANSFER_NOT_ALLOWED)
 POST http://localhost:8080/api/v1/transfers
 Authorization: Bearer {{senderToken}}
 Content-Type: application/json
 Idempotency-Key: {{$uuid}}
 
 {
-  "sourceWalletId": "{{walletId}}",
-  "targetWalletId": "{{walletId}}",
+  "recipientPhoneNumber": "{{senderPhone}}",
   "amount": 1
 }
 
 > {%
     client.test("Self transfer rejected", function() {
         client.assert(response.status === 422, "Expected HTTP 422");
-        client.assert(response.body.errorCode === "BUSINESS_RULE_VIOLATION", "Expected BUSINESS_RULE_VIOLATION");
+        client.assert(response.body.errorCode === "SELF_TRANSFER_NOT_ALLOWED", "Expected SELF_TRANSFER_NOT_ALLOWED");
+    });
+%}
+
+### Transfer with an unsupported currency (400 naming the field)
+POST http://localhost:8080/api/v1/transfers
+Authorization: Bearer {{senderToken}}
+Content-Type: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "recipientPhoneNumber": "{{targetPhone}}",
+  "amount": 1,
+  "currency": "USD"
+}
+
+> {%
+    client.test("Unsupported currency rejected", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
     });
 %}
 
@@ -361,7 +380,7 @@ Accept: application/json
     });
 %}
 
-### Balances after the transfer: sender 974.75 (1000 - 25.25)
+### Balances after the transfer: sender 973.75 (1000 - 25.25 - 1)
 GET http://localhost:8080/api/v1/wallets/me
 Authorization: Bearer {{senderToken}}
 Accept: application/json
@@ -369,7 +388,7 @@ Accept: application/json
 > {%
     client.test("Sender balance", function() {
         client.assert(response.status === 200, "Expected HTTP 200");
-        client.assert(parseFloat(response.body.balance) === 974.75, "Expected 974.75");
+        client.assert(parseFloat(response.body.balance) === 973.75, "Expected 973.75");
     });
 %}
 
@@ -397,5 +416,257 @@ Content-Type: application/json
 > {%
     client.test("Public wallet creation is gone", function() {
         client.assert(response.status === 404, "Expected HTTP 404");
+    });
+%}
+
+### ---------------------------------------------------------------------------------------------
+### Transaction history (paginated, newest first, only the caller's own wallet)
+### ---------------------------------------------------------------------------------------------
+
+### History of the sender: transfers are OUTGOING, the registration credit is SYSTEM_CREDIT without a counterparty
+GET http://localhost:8080/api/v1/transactions?page=0&size=20
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("History page", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.items.length >= 2, "Expected the transfers and the credit");
+        client.assert(response.body.items[0].direction === "OUTGOING", "Newest first: the last transfer is OUTGOING");
+        client.assert(response.body.items[0].counterparty.phoneNumber, "Counterparty phone present");
+        const credit = response.body.items.find(i => i.direction === "SYSTEM_CREDIT");
+        client.assert(credit && credit.counterparty === null, "SYSTEM_CREDIT has no counterparty");
+        client.assert(response.body.totalPages >= 1, "totalPages present");
+    });
+%}
+
+### History of the target: the same transfers are INCOMING
+GET http://localhost:8080/api/v1/transactions?page=0&size=1
+Authorization: Bearer {{targetToken}}
+Accept: application/json
+
+> {%
+    client.test("Target history", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.items.length === 1, "size=1 returns one item");
+        client.assert(response.body.items[0].direction === "INCOMING", "Expected INCOMING");
+    });
+%}
+
+### History with a size above 100 (400 naming the parameter)
+GET http://localhost:8080/api/v1/transactions?size=101
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Size is capped", function() {
+        client.assert(response.status === 400, "Expected HTTP 400");
+        client.assert(response.body.errors.size, "Expected the size error");
+    });
+%}
+
+### ---------------------------------------------------------------------------------------------
+### Payment requests (the requester asks, only the payer can accept or reject)
+### ---------------------------------------------------------------------------------------------
+
+### Target asks the sender for 40.00 (mandatory Idempotency-Key; 201 first call)
+< {%
+    client.global.set("requestKey", $uuid);
+%}
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{requestKey}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "{{senderPhone}}",
+  "amount": 40.00,
+  "note": "Dinner"
+}
+
+> {%
+    client.test("Payment request created", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.assert(response.body.status === "PENDING", "Expected PENDING");
+        client.global.set("requestId", response.body.requestId);
+    });
+%}
+
+### Identical retry (200, same requestId, nothing new created)
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{requestKey}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "{{senderPhone}}",
+  "amount": 40.00,
+  "note": "Dinner"
+}
+
+> {%
+    client.test("Replay", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.requestId === client.global.get("requestId"), "Expected the same request");
+    });
+%}
+
+### Same key with another amount (409 IDEMPOTENCY_KEY_REUSED)
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{requestKey}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "{{senderPhone}}",
+  "amount": 41.00,
+  "note": "Dinner"
+}
+
+> {%
+    client.test("Key reuse", function() {
+        client.assert(response.status === 409, "Expected HTTP 409");
+        client.assert(response.body.errorCode === "IDEMPOTENCY_KEY_REUSED", "Expected IDEMPOTENCY_KEY_REUSED");
+    });
+%}
+
+### Request money from myself (422 SELF_TRANSFER_NOT_ALLOWED)
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{$uuid}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "{{targetPhone}}",
+  "amount": 5.00
+}
+
+> {%
+    client.test("Self request", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "SELF_TRANSFER_NOT_ALLOWED", "Expected SELF_TRANSFER_NOT_ALLOWED");
+    });
+%}
+
+### Request money from an unregistered phone (404 naming the phone)
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{$uuid}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "+972590000000",
+  "amount": 5.00
+}
+
+> {%
+    client.test("Unknown payer", function() {
+        client.assert(response.status === 404, "Expected HTTP 404");
+        client.assert(response.body.detail.includes("+972590000000"), "Expected the phone in the detail");
+    });
+%}
+
+### Incoming requests of the sender (paginated; role=INCOMING|OUTGOING|ALL, optional status)
+GET http://localhost:8080/api/v1/payment-requests?role=INCOMING&status=PENDING&page=0&size=20
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Incoming list", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.items.some(i => i.requestId === client.global.get("requestId")), "Expected the request");
+    });
+%}
+
+### The requester cannot accept their own request (403 ACCESS_DENIED)
+POST http://localhost:8080/api/v1/payment-requests/{{requestId}}/accept
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{$uuid}}
+
+> {%
+    client.test("Only the payer may accept", function() {
+        client.assert(response.status === 403, "Expected HTTP 403");
+        client.assert(response.body.errorCode === "ACCESS_DENIED", "Expected ACCESS_DENIED");
+    });
+%}
+
+### The payer accepts: payer to requester transfer in one transaction (200, ACCEPTED, transactionId linked)
+POST http://localhost:8080/api/v1/payment-requests/{{requestId}}/accept
+Authorization: Bearer {{senderToken}}
+Idempotency-Key: {{$uuid}}
+
+> {%
+    client.test("Accepted", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "ACCEPTED", "Expected ACCEPTED");
+        client.assert(response.body.transactionId, "Expected a linked transaction");
+        client.global.set("acceptedTxId", response.body.transactionId);
+    });
+%}
+
+### Accept again (200 replay, same transactionId, no second transfer)
+POST http://localhost:8080/api/v1/payment-requests/{{requestId}}/accept
+Authorization: Bearer {{senderToken}}
+Idempotency-Key: {{$uuid}}
+
+> {%
+    client.test("Accept replay", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.transactionId === client.global.get("acceptedTxId"), "Expected the same transaction");
+    });
+%}
+
+### Reject an accepted request (422 INVALID_STATE_TRANSITION)
+POST http://localhost:8080/api/v1/payment-requests/{{requestId}}/reject
+Authorization: Bearer {{senderToken}}
+
+> {%
+    client.test("Cannot reject an accepted request", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "INVALID_STATE_TRANSITION", "Expected INVALID_STATE_TRANSITION");
+    });
+%}
+
+### A second request, rejected by the payer (200 REJECTED; repeating it is also 200)
+< {%
+    client.global.set("requestKey2", $uuid);
+%}
+POST http://localhost:8080/api/v1/payment-requests
+Authorization: Bearer {{targetToken}}
+Idempotency-Key: {{requestKey2}}
+Content-Type: application/json
+
+{
+  "payerPhoneNumber": "{{senderLocalPhone}}",
+  "amount": 12.50
+}
+
+> {%
+    client.test("Second request created (local phone format)", function() {
+        client.assert(response.status === 201, "Expected HTTP 201");
+        client.global.set("requestId2", response.body.requestId);
+    });
+%}
+
+###
+POST http://localhost:8080/api/v1/payment-requests/{{requestId2}}/reject
+Authorization: Bearer {{senderToken}}
+
+> {%
+    client.test("Rejected", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "REJECTED", "Expected REJECTED");
+    });
+%}
+
+### Accept a rejected request (422 INVALID_STATE_TRANSITION)
+POST http://localhost:8080/api/v1/payment-requests/{{requestId2}}/accept
+Authorization: Bearer {{senderToken}}
+Idempotency-Key: {{$uuid}}
+
+> {%
+    client.test("Cannot accept a rejected request", function() {
+        client.assert(response.status === 422, "Expected HTTP 422");
+        client.assert(response.body.errorCode === "INVALID_STATE_TRANSITION", "Expected INVALID_STATE_TRANSITION");
     });
 %}

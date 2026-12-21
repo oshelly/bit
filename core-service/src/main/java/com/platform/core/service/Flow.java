@@ -5,5 +5,6 @@ public enum Flow {
     USER_REGISTRATION,
     DEPOSIT,
     P2P_TRANSFER,
-    SETTLEMENT
+    SETTLEMENT,
+    PAYMENT_REQUEST
 }

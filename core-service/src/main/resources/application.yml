@@ -14,13 +14,6 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
-  data:
-    redis:
-      host: ${SPRING_DATA_REDIS_HOST:localhost}
-      port: ${SPRING_DATA_REDIS_PORT:6379}
-      # TCP connect and the connection handshake need far more headroom than a steady-state command.
-      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
-      timeout: ${REDIS_COMMAND_TIMEOUT:200ms}
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -82,30 +75,6 @@ management:
       enabled: true
     readinessstate:
       enabled: true
-
-resilience4j:
-  circuitbreaker:
-    instances:
-      redis-limit:
-        register-health-indicator: true
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 20
-        minimum-number-of-calls: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 5s
-        permitted-number-of-calls-in-half-open-state: 3
-      default:
-        register-health-indicator: true
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 10
-        minimum-number-of-calls: 5
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
-  retry:
-    instances:
-      default:
-        max-attempts: 3
-        wait-duration: 500ms
 
 platform:
   outbox:

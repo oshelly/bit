@@ -72,7 +72,6 @@ class SettlementServiceIntegrationTest extends AbstractTransferIntegrationTest {
         UUID source = fundedWallet("100");
         UUID target = fundedWallet("0");
         String tx = txId(transfer(source, target, "40", UUID.randomUUID().toString()));
-        long usedBefore = usedUnits(source);
         policy.reject(UUID.fromString(tx));
 
         assertThat(settlement.settle(UUID.fromString(tx))).isEqualTo(SettlementOutcome.REVERSED);
@@ -95,7 +94,6 @@ class SettlementServiceIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE transaction_id = ?::uuid",
                 Integer.class, reversalId)).isEqualTo(2);
         // The daily limit is intentionally NOT refunded.
-        assertThat(usedUnits(source)).isEqualTo(usedBefore);
     }
 
     @Test

@@ -12,6 +12,9 @@ import java.util.UUID;
 /** Immutable wallet snapshot. Customer wallets can never go negative; funding wallets may. */
 public final class Wallet {
 
+    /** Zone assigned to a wallet when none is requested. */
+    public static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Jerusalem");
+
     private final UUID walletId;
     private final UUID userId;
     private final WalletType type;
@@ -32,7 +35,7 @@ public final class Wallet {
     }
 
     public static Wallet newCustomerWallet(UUID userId) {
-        return newCustomerWallet(userId, DailyLimit.DEFAULT_ZONE);
+        return newCustomerWallet(userId, DEFAULT_ZONE);
     }
 
     public static Wallet newCustomerWallet(UUID userId, ZoneId timeZone) {
@@ -41,7 +44,7 @@ public final class Wallet {
 
     public static Wallet fundingWallet(UUID walletId, int shard) {
         return new Wallet(walletId, null,
-                WalletType.SYSTEM_FUNDING, Money.zero(), 0L, Instant.now(), DailyLimit.DEFAULT_ZONE);
+                WalletType.SYSTEM_FUNDING, Money.zero(), 0L, Instant.now(), DEFAULT_ZONE);
     }
 
     /**
@@ -50,7 +53,7 @@ public final class Wallet {
      */
     public static ZoneId parseTimeZone(String raw) {
         if (raw == null) {
-            return DailyLimit.DEFAULT_ZONE;
+            return DEFAULT_ZONE;
         }
         if (!ZoneId.getAvailableZoneIds().contains(raw)) {
             throw InvalidRequestException.unsupportedValue("timeZone", raw, "an IANA time zone id such as Asia/Jerusalem");
@@ -103,7 +106,7 @@ public final class Wallet {
         return createdAt;
     }
 
-    /** Customer time zone: defines the calendar day of the daily transfer limit. */
+    /** Customer time zone (immutable). */
     public ZoneId timeZone() {
         return timeZone;
     }

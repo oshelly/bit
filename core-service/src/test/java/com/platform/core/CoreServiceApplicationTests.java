@@ -48,6 +48,9 @@ class CoreServiceApplicationTests extends AbstractIntegrationTest {
         JsonNode document = objectMapper.readTree(response.getBody());
         assertThat(document.path("info").path("title").asText()).isEqualTo("Bit Payments Platform API");
         assertThat(document.path("info").path("description").asText())
-                .isEqualTo("API for the Bit Payments Platform.");
+                .contains("Try it out in 3 steps").contains("Idempotency-Key");
+        assertThat(document.path("components").path("securitySchemes").path("bearerAuth").path("scheme").asText())
+                .isEqualTo("bearer");
+        assertThat(document.path("components").path("schemas").has("ProblemDetail")).isTrue();
     }
 }

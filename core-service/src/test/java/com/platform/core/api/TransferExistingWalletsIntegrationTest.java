@@ -37,27 +37,14 @@ class TransferExistingWalletsIntegrationTest extends AbstractTransferIntegration
     }
 
     @Test
-    void unknownTargetWalletIsA404ThatNamesTheMissingWallet() {
+    void unknownRecipientPhoneIsA404ThatNamesThePhone() {
         UUID sourceId = fundedWallet("50");
-        UUID missing = UUID.randomUUID();
 
-        ResponseEntity<JsonNode> transfer = transfer(sourceId, missing, "5", UUID.randomUUID().toString());
+        ResponseEntity<JsonNode> transfer = transferToPhone(tokenOfWallet(sourceId), "+972590000000", "5", UUID.randomUUID().toString());
 
         assertThat(transfer.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(transfer.getBody().path("errorCode").asText()).isEqualTo("RESOURCE_NOT_FOUND");
-        assertThat(transfer.getBody().path("detail").asText()).isEqualTo("Wallet " + missing + " was not found.");
+        assertThat(transfer.getBody().path("detail").asText()).isEqualTo("User with phone number +972590000000 was not found.");
         assertThat(balanceOf(sourceId)).isEqualByComparingTo("50");
-    }
-
-    @Test
-    void unknownSourceWalletIsA403BecauseOwnershipIsCheckedFirst() {
-        UUID targetId = createWalletId(uniqueCustomer());
-        UUID missing = UUID.randomUUID();
-
-        ResponseEntity<JsonNode> transfer = transfer(missing, targetId, "5", UUID.randomUUID().toString());
-
-        assertThat(transfer.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(transfer.getBody().path("errorCode").asText()).isEqualTo("ACCESS_DENIED");
-        assertThat(balanceOf(targetId)).isEqualByComparingTo("0");
     }
 }

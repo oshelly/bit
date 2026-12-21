@@ -1,9 +1,17 @@
 package com.platform.core.api.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-public record LoginRequest(@NotBlank @Size(max = 32) String phoneNumber, @NotBlank @Size(max = 128) String password) {
+@Schema(description = "Login credentials.")
+public record LoginRequest(
+        @Schema(description = "Registered phone number, in international (`+9725XXXXXXXX`) or local (`05XXXXXXXX`) format.",
+                example = "+972501234567", maxLength = 32, requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotBlank @Size(max = 32) String phoneNumber,
+        @Schema(description = "The password chosen at registration.", example = "Sup3r-Secret-pw", format = "password",
+                maxLength = 128, requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotBlank @Size(max = 128) String password) {
 
     @Override
     public String toString() {

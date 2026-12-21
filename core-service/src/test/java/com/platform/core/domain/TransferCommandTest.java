@@ -31,7 +31,7 @@ class TransferCommandTest {
         assertThatThrownBy(() -> TransferCommand.of(a, a, Money.ils("10")))
                 .isInstanceOf(BusinessRuleException.class)
                 .extracting(e -> ((BusinessRuleException) e).errorCode())
-                .isEqualTo(ErrorCode.BUSINESS_RULE_VIOLATION);
+                .isEqualTo(ErrorCode.SELF_TRANSFER_NOT_ALLOWED);
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.platform.core.api;
 
+import com.platform.core.api.security.ProblemResponseWriter;
+
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;

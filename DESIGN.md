@@ -1,6 +1,6 @@
 # System Design Blueprint
 
-Single-currency (`ILS`) P2P payment app: phone-number registration with an automatic funded wallet, stateless JWT authentication, peer-to-peer (P2P) transfers between owned wallets, and asynchronous settlement.
+Single-currency (`ILS`) P2P payment app: phone-number registration with an automatic funded wallet, stateless JWT authentication, peer-to-peer (P2P) transfers by phone number, payment requests (ask, accept, reject), a paginated transaction history, and asynchronous settlement.
 
 Modules: `logs-observability` (correlation and structured logging starter) and `core-service` (domain, service, repository, messaging, api, config).
 
@@ -16,8 +16,10 @@ Modules: `logs-observability` (correlation and structured logging starter) and `
 | Deposit (internal) | `DepositService` credits a customer wallet from a system funding wallet. It has no public endpoint any more: its only callers are registration (initial credit) and tests. Requires an idempotency key. |
 | P2P transfer | Synchronously moves `ILS` between two customer wallets with double-entry ledger postings. Requires `Idempotency-Key`. |
 | Async settlement | A transactional outbox relays a settlement event to Kafka 4.0. A consumer moves the transaction from `PENDING` to `COMPLETED` (or `FAILED` with reversal). |
+| Payment requests | A requester asks another user (by phone) for money. Only the payer can accept (the transfer payer to requester runs atomically with the status change) or reject. Idempotent create, state-based replay on accept and reject (section 13). |
+| Transaction history | `GET /api/v1/transactions` pages through the caller's own wallet history with direction (`INCOMING`, `OUTGOING`, `SYSTEM_CREDIT`) and counterparty (section 13.3). |
 
-Out of scope: multi-currency, FX, withdrawals, wallet closure, roles and refresh tokens, rate limiting, transaction history API, card or bank rails (settlement is simulated by an internal consumer).
+Out of scope: multi-currency, FX, withdrawals, wallet closure, roles and refresh tokens, rate limiting and velocity limits (TBD, section 5), cursor pagination, TLS termination, SMS OTP, payment request expiry, card or bank rails (settlement is simulated by an internal consumer).
 
 ### 1.2 Scale & Latency Targets
 | Metric | Target |
@@ -38,9 +40,8 @@ Out of scope: multi-currency, FX, withdrawals, wallet closure, roles and refresh
 | Step | Budget |
 |---|---|
 | HTTP parse, validation, `CorrelationFilter` | 5 ms |
-| Redis ingress gate (read-only, 20 ms client timeout) | 5 ms |
 | Connection acquire | 5 ms |
-| DB transaction: idempotency insert, ordered `FOR UPDATE`, Redis Lua commit, updates, inserts, commit | 60 ms |
+| DB transaction: idempotency insert, phone lookups, ordered `FOR UPDATE`, updates, inserts, commit | 60 ms |
 | Serialization and response | 5 ms |
 | Slack for GC, contention, and network | 70 ms |
 
@@ -48,7 +49,6 @@ Out of scope: multi-currency, FX, withdrawals, wallet closure, roles and refresh
 | Concern | Choice | Mechanism | Behavior under failure |
 |---|---|---|---|
 | Wallet balances, ledger, transaction state | **CP**: strong consistency, fail-closed | PostgreSQL ACID, single primary, `SELECT ... FOR UPDATE` | If the primary is unreachable or failing over, writes return `503`. The system never accepts a write it cannot durably commit. |
-| Daily limit counter | Fail-closed on unavailability | Redis atomic Lua | If Redis is unreachable, transfers return `503 EXTERNAL_DEPENDENCY_UNAVAILABLE`. A limit that cannot be checked is treated as exceeded. |
 | Async settlement | **AP**: eventual consistency | Outbox, Sweeper, Kafka 4.0, idempotent consumer | If Kafka is down, transfers still succeed and stay `PENDING`. Outbox rows accumulate and drain on recovery. |
 
 Settlement lag never affects balance correctness: funds move and are ledgered in the synchronous transaction. Only the `transactions.status` transition is eventual.
@@ -73,7 +73,7 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
   - Same key and same hash: return the stored result (`200`, no new financial effect).
   - Same key and different hash: `409 CONFLICT`.
   - Concurrent duplicate: the second insert blocks on the unique index until the first commits, then takes the replay path.
-- No separate `idempotency_keys` table is used. The `transactions` row is the idempotency record, which keeps the design at 5 tables and makes the key and the financial effect commit atomically.
+- No separate `idempotency_keys` table is used. The `transactions` row is the idempotency record, which avoids a separate idempotency table (payment requests keep their own key on `payment_requests`, section 13) and makes the key and the financial effect commit atomically.
 - `POST /auth/register` is exempt from the `Idempotency-Key` header because the unique phone constraint is its idempotency guarantee. `POST /auth/login` creates no state. Both are deliberate deviations from the generic "every `POST` takes a key" rule.
 - **Consumer idempotency:** the settlement consumer runs `UPDATE transactions SET status = 'COMPLETED' WHERE transaction_id = ? AND status = 'PENDING'`. The state-machine guard makes redelivery a no-op in the same transaction as the state change, which satisfies the "deduplicate in the same database transaction" rule without a fifth table.
 
@@ -98,7 +98,7 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
 [CorrelationFilter] ---> [REST Controller / DTO validation]
                                    |
                                    v
-                         [TransferService]  ---> [Redis: daily limit gate (read-only)]
+                         [TransferService]  (sender = JWT user, recipient resolved by phone)
                                    |
                                    v   (single local ACID transaction)
                          [PostgreSQL primary]
@@ -106,9 +106,6 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
                             |-- wallets         (ordered FOR UPDATE, balance CHECK)
                             |-- ledger_entries  (append-only DEBIT + CREDIT)
                             |-- outbox_events   (settlement event)
-                                   |
-                                   v   (inside the lock, before commit)
-                         [Redis: Lua atomic limit commit]
 
    (asynchronous path)
 [Outbox Sweeper] ---> (SELECT ... FOR UPDATE SKIP LOCKED + locked_until lease)
@@ -125,25 +122,22 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
 
 ### 3.2 End-to-End Transfer Execution Flow
 ```text
- 1. Client ---> POST /api/v1/transfers {sourceWalletId, targetWalletId, amount}
+ 1. Client ---> POST /api/v1/transfers {recipientPhoneNumber, amount, currency?}   Authorization: Bearer <JWT>
                 Headers: Idempotency-Key (mandatory), X-TID, X-SID
- 2. API    ---> validate (amount > 0, scale <= 4, currency ILS, source != target)
- 3. API    ---> Redis ingress gate: read source wallet time_zone (no lock), then GET limit:{source}:{yyyyMMdd in that zone};
-               if used + amount > 5,000.0000 ---> 422 DAILY_LIMIT_EXCEEDED
-               (read-only, no DB lock held; Redis down ---> 503)
+ 2. API    ---> validate (amount > 0, scale <= 4, currency ILS (default), phone normalized to E.164 [05XXXXXXXX ---> +9725XXXXXXXX])
+ 3. Service---> sender wallet = wallet of the JWT user (never from the body); recipient = user by phone ---> 404 naming the phone,
+               recipient wallet; same user ---> 422 SELF_TRANSFER_NOT_ALLOWED; replay lookup (source wallet, Idempotency-Key)
  4. Service---> BEGIN transaction
  5. Service---> INSERT transactions (PENDING, idempotency_key, request_hash) ON CONFLICT DO NOTHING
                conflict ---> load existing row: same hash ---> return stored result (200); different hash ---> 409
  6. Service---> SELECT wallets WHERE wallet_id IN (source, target) ORDER BY wallet_id ASC FOR UPDATE
  7. Domain ---> check both wallets exist, source.currency == target.currency ---> else 422 CURRENCY_MISMATCH (rollback)
                then source.balance >= amount ---> else 422 INSUFFICIENT_FUNDS (rollback)
- 8. Service---> Redis Lua commit, key built with the locked source wallet's time_zone (authoritative limit decision)
-               limit exceeded ---> 422 DAILY_LIMIT_EXCEEDED (rollback)
+ 8. (removed: the Redis daily limit is not part of the flow, see section 5)
  9. Service---> UPDATE wallets (source balance - amount, target balance + amount, version + 1)
 10. Service---> INSERT ledger_entries (DEBIT -amount on source, CREDIT +amount on target)
 11. Service---> INSERT outbox_events (TRANSFER_CREATED, aggregate_id = source wallet_id)
 12. Service---> COMMIT ---> 201 Created {transactionId, status: PENDING}
-               definitive rollback after step 8 ---> compensation: Redis DECRBY (section 5.5)
 13. Sweeper---> claim outbox rows (SKIP LOCKED + lease) ---> publish to Kafka (outside any DB transaction) ---> mark PUBLISHED
 14. Consumer---> UPDATE transactions SET status = COMPLETED WHERE id = ? AND status = PENDING ---> manual ack
                 settlement failure ---> status FAILED + reversal transaction (new ledger entries), never an edit of history
@@ -153,7 +147,7 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
 - Entry point: `DepositService.deposit` with a mandatory idempotency key. Since Slice 1 there is no public endpoint; registration calls it with the key `registration-credit:<userId>` (section 11.1).
 - Locks only the target `CUSTOMER` wallet (`FOR UPDATE`). The funding wallet (16 deterministic shards, `shard = floorMod(target wallet_id hashCode, 16)`) is debited by the atomic `UPDATE wallets SET balance = balance - :amount, version = version + 1 WHERE wallet_id = :fundingWalletId RETURNING balance`, with no explicit lock and no read-modify-write (section 2.4).
 - Transaction order: existence check, idempotency insert (`ON CONFLICT DO NOTHING`), customer wallet lock, customer credit, funding debit, two ledger entries, outbox event, commit. The deferred zero-sum trigger is checked at commit.
-- Ledger: `DEBIT` on the funding wallet, `CREDIT` on the customer wallet. Deposits do not count toward the daily limit and skip Redis.
+- Ledger: `DEBIT` on the funding wallet, `CREDIT` on the customer wallet. Redis is not used.
 
 ### 3.4 API Surface
 | Method and path | Idempotency | Success | Notable errors |
@@ -163,22 +157,27 @@ Settlement lag never affects balance correctness: funds move and are ledgered in
 | `GET /api/v1/users/me` | n/a | `200` `{userId, phoneNumber, fullName, timeZone}` | `401` |
 | `GET /api/v1/users/search?phone=` | n/a | `200` `{userId, fullName, phoneNumber}` | `400`, `404` naming the phone number |
 | `GET /api/v1/wallets/me` | n/a | `200` `{walletId, currency, balance}` | `401`, `404` |
-| `POST /api/v1/transfers` | `Idempotency-Key` | `201`, `200` replay | `400`, `403` (source wallet is not the caller's), `404`, `409`, `422` (insufficient funds, daily limit, currency mismatch), `503` |
+| `POST /api/v1/transfers` `{recipientPhoneNumber, amount, currency?}` (sender = JWT user) | `Idempotency-Key` | `201`, `200` replay | `400`, `404` (recipient phone not registered), `409`, `422` (`INSUFFICIENT_FUNDS`, `SELF_TRANSFER_NOT_ALLOWED`, `CURRENCY_MISMATCH`) |
 | `GET /api/v1/transactions/{transactionId}` | n/a | `200` (caller owns the source or target wallet) | `404` (missing or not a party: identical) |
+| `GET /api/v1/transactions?page&size` | n/a | `200` `{items, page, size, totalElements, totalPages}`, newest first; item `{transactionId, occurredAt, amount, currency, transactionType, direction, status, counterparty}` | `400` (`page < 0`, `size` outside 1..100) |
+| `POST /api/v1/payment-requests` `{payerPhoneNumber, amount, currency?, note?}` (requester = JWT user) | `Idempotency-Key` | `201`, `200` replay | `400`, `404` (payer phone), `409 IDEMPOTENCY_KEY_REUSED`, `422 SELF_TRANSFER_NOT_ALLOWED` |
+| `GET /api/v1/payment-requests?page&size&role&status` | n/a | `200` page of the caller's requests (`role` `INCOMING`/`OUTGOING`/`ALL`) | `400` |
+| `POST /api/v1/payment-requests/{requestId}/accept` | `Idempotency-Key` required; replay by state | `200` (`ACCEPTED`, `transactionId`) | `403` (not the payer), `404`, `422 INVALID_STATE_TRANSITION` (rejected), `422 INSUFFICIENT_FUNDS` |
+| `POST /api/v1/payment-requests/{requestId}/reject` | idempotent by state | `200` (`REJECTED`) | `403`, `404`, `422 INVALID_STATE_TRANSITION` (accepted) |
 
 Removed: `POST /api/v1/wallets`, `POST /api/v1/wallets/{walletId}/deposits`, `GET /api/v1/wallets/{walletId}` (anyone could read any balance). All endpoints except `/api/v1/auth/**`, API docs, `/actuator/health` and `/actuator/prometheus` need a bearer token; otherwise `401`.
 
-New `ErrorCode` values (closed set, safe messages): `AUTHENTICATION_FAILED` (401), `ACCESS_DENIED` (403), `PHONE_ALREADY_REGISTERED` (409), `INSUFFICIENT_FUNDS`, `DAILY_LIMIT_EXCEEDED`, `CURRENCY_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`. `CURRENCY_MISMATCH` (422) is raised by the domain rule `TransferRules.requireSameCurrency` with the detail `Cannot transfer between different currencies: source is 'X' and target is 'Y'`; it is dormant while `ILS` is the only supported currency and activates when a second currency is added. They map onto the existing `BusinessRuleException` (422), `ConflictException` (409), and validation (400) families.
+New `ErrorCode` values (closed set, safe messages): `INVALID_STATE_TRANSITION` (422, Slice 3), `AUTHENTICATION_FAILED` (401), `ACCESS_DENIED` (403), `PHONE_ALREADY_REGISTERED` (409), `INSUFFICIENT_FUNDS`, `SELF_TRANSFER_NOT_ALLOWED` (422, replaces `DAILY_LIMIT_EXCEEDED`, which was removed with the Redis limit), `CURRENCY_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`. `CURRENCY_MISMATCH` (422) is raised by the domain rule `TransferRules.requireSameCurrency` with the detail `Cannot transfer between different currencies: source is 'X' and target is 'Y'`; it is dormant while `ILS` is the only supported currency and activates when a second currency is added. They map onto the existing `BusinessRuleException` (422), `ConflictException` (409), and validation (400) families.
 
 ### 3.5 Observability & Metrics
 - `LogContext` tags: `flow` (`DEPOSIT`, `P2P_TRANSFER`, `OUTBOX_RELAY`, `SETTLEMENT`), `step`, `user_id`, `account_id` (the `wallet_id`), `idempotency_key`, `event_type`.
-- Micrometer, bounded tags only: `payments.transfers.total{flow,currency,outcome}`, `payments.transfers.duration{flow,outcome}`, `payments.limit.compensation.total{outcome}`, `payments.outbox.pending` (gauge), `payments.outbox.retries.total{outcome}`. No wallet, customer, transaction, or key values in tags.
+- Micrometer, bounded tags only: `payments.transfers.total{flow,currency,outcome}`, `payments.transfers.duration{flow,outcome}`, `payments.outbox.pending` (gauge), `payments.outbox.retries.total{outcome}`. No wallet, customer, transaction, or key values in tags.
 
 ---
 
-## 4. PostgreSQL Schema Plan (5 Tables)
+## 4. PostgreSQL Schema Plan (6 Tables)
 
-One Flyway file per table, in dependency order: `V1__users.sql`, `V2__wallets.sql`, `V3__transactions.sql`, `V4__ledger_entries.sql`, `V5__outbox_events.sql`. During development, edit the owning file in place (no patch migrations). `spring.jpa.hibernate.ddl-auto=validate`. All timestamps are `TIMESTAMPTZ NOT NULL DEFAULT NOW()`. All money columns are `NUMERIC(19,4)`.
+One Flyway file per table, in dependency order: `V1__users.sql`, `V2__wallets.sql`, `V3__transactions.sql`, `V4__ledger_entries.sql`, `V5__outbox_events.sql`, `V6__payment_requests.sql`. During development, edit the owning file in place (no patch migrations). `spring.jpa.hibernate.ddl-auto=validate`. All timestamps are `TIMESTAMPTZ NOT NULL DEFAULT NOW()`. All money columns are `NUMERIC(19,4)`.
 
 ### 4.0 `users`
 Purpose: identity and credentials; the login identifier is the phone number.
@@ -235,12 +234,12 @@ Purpose: the business transaction, its idempotency record, and the settlement st
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` |
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` |
 
-State machine: `PENDING ---> COMPLETED` or `PENDING ---> FAILED`. Both terminal states are final. Transitions are guarded in SQL by `WHERE status = 'PENDING'`. Rejected requests (insufficient funds, limit exceeded) roll back and leave no row.
+State machine: `PENDING ---> COMPLETED` or `PENDING ---> FAILED`. Both terminal states are final. Transitions are guarded in SQL by `WHERE status = 'PENDING'`. Rejected requests (insufficient funds, self transfer) roll back and leave no row.
 
 Indexes:
 - `uq_transactions_initiator_idem UNIQUE (initiator_wallet_id, idempotency_key)`: serves the duplicate lookup in step 5 of the flow.
 - `idx_transactions_pending (created_at) WHERE status = 'PENDING'` (partial): serves the ops query for stuck settlements, `WHERE status = 'PENDING' AND created_at < now() - interval ORDER BY created_at`. It stays tiny because most rows leave `PENDING`.
-- `idx_transactions_source_created (source_wallet_id, created_at DESC)`: serves future per-wallet history. Include only if the history API is approved.
+- `idx_transactions_source_created (source_wallet_id, created_at DESC)` and `idx_transactions_target_created (target_wallet_id, created_at DESC)`: serve the per-wallet history `WHERE source_wallet_id = ? OR target_wallet_id = ? ORDER BY created_at DESC` (PostgreSQL combines them with a BitmapOr). Added in Slice 4.
 
 ### 4.3 `ledger_entries`
 Purpose: immutable double-entry journal.
@@ -293,48 +292,42 @@ Sweeper protocol:
 
 ---
 
-## 5. Redis Daily Limit Design
+### 4.5 `payment_requests`
+Purpose: a payer-directed request for money, with its own idempotency record and a state machine. The transfer it produces is an ordinary `transactions` row linked by `transaction_id`.
 
-### 5.1 Rules
-- Limit: `5,000.0000 ILS` of outgoing P2P transfers per source wallet per calendar day. Deposits are not limited.
-- Calendar day: the local date in the source wallet's own `wallets.time_zone` (default `Asia/Jerusalem`; DST-aware via `ZoneId`, not a fixed offset). The zone is set at wallet creation (`timeZone`, an exact IANA region id; offsets such as `+02:00` and aliases such as `UTC+2` are rejected with `400`) and never changes, so a wallet's counter day cannot be shifted to bypass the limit. The target wallet's zone is irrelevant.
-- Key: `limit:{wallet_id}:{yyyyMMdd}`. The date is computed in the source wallet's zone.
-- Value: an integer count of `1/10,000 ILS` units (`5,000.0000` is `50,000,000`). Integers keep the Lua script free of floating point.
-- TTL: `25 h`, set when the key is created. This covers the longest possible local day (a 25-hour DST fall-back day) in any zone, and old keys expire without cleanup.
+| Column | Type | Constraints |
+|---|---|---|
+| `request_id` | `UUID` | `PRIMARY KEY` |
+| `requester_id`, `payer_id` | `UUID` | `NOT NULL REFERENCES users(user_id)`, `CHECK (requester_id <> payer_id)` |
+| `amount` | `NUMERIC(19,4)` | `NOT NULL`, `CHECK (amount > 0)` |
+| `currency` | `CHAR(3)` | `NOT NULL DEFAULT 'ILS'`, `CHECK (currency = 'ILS')` |
+| `note` | `VARCHAR(255)` | `NULL` |
+| `status` | `VARCHAR(20)` | `NOT NULL`, `CHECK (status IN ('PENDING','ACCEPTED','REJECTED'))` |
+| `transaction_id` | `UUID` | `NULL REFERENCES transactions(transaction_id)`, `CHECK ((status = 'ACCEPTED') = (transaction_id IS NOT NULL))` |
+| `idempotency_key` | `VARCHAR(64)` | `NOT NULL` (64, the same cap as `transactions`) |
+| `request_hash` | `CHAR(64)` | `NOT NULL` (SHA-256 of payer, amount, currency and note) |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` |
+| `resolved_at` | `TIMESTAMPTZ` | `NULL`, `CHECK ((status = 'PENDING') = (resolved_at IS NULL))` |
 
-### 5.2 Double-Check Pattern
-| Stage | Where | Operation | Purpose |
-|---|---|---|---|
-| 1. Ingress Gate | Before the DB transaction | Read-only `GET`; reject if `used + amount > limit` | Cheap fast-fail. Rejected traffic never touches PostgreSQL. Advisory only. |
-| 2. Atomic Commit | Inside the DB transaction, after wallet locks and the balance check | One Lua script: read, check, `INCRBY`, set TTL on first write | The authoritative decision. Serialized per wallet by the PostgreSQL row lock plus Redis single-threaded script execution. |
+Indexes and the query each one serves:
+- `uq_payment_requests_requester_idempotency UNIQUE (requester_id, idempotency_key)`: `ON CONFLICT DO NOTHING` insert and the replay lookup.
+- `idx_payment_requests_payer (payer_id, status, created_at DESC)`: incoming list `WHERE payer_id = ? [AND status = ?] ORDER BY created_at DESC`.
+- `idx_payment_requests_requester (requester_id, created_at DESC)`: outgoing list. `role=ALL` uses `payer_id = ? OR requester_id = ?` (BitmapOr).
 
-### 5.3 Lua Commit Script (Behavior)
-```text
-KEYS[1] = limit:{wallet_id}:{yyyyMMdd}
-ARGV[1] = amount in 1/10,000 units    ARGV[2] = limit in units    ARGV[3] = TTL seconds (90,000)
+Concurrency: `SELECT ... FOR UPDATE` on the request row serializes accept and reject; status changes are guarded `UPDATE ... WHERE status = 'PENDING'`.
 
-used = tonumber(GET KEYS[1]) or 0
-if used + amount > limit  --->  return -1            (rejected)
-new = INCRBY KEYS[1] amount
-if new == amount          --->  EXPIRE KEYS[1] ttl   (first write sets the TTL)
-return new
-```
+---
 
-### 5.4 Why the Commit Runs Inside the DB Lock
-The source wallet row lock serializes concurrent transfers from the same wallet, so the Lua commit order matches the commit order of the database for that wallet. The ingress gate alone is a check-then-act race, so it is only a fast-fail.
+## 5. Redis Velocity and Rate Limiting (TBD)
 
-### 5.5 Failure Handling and Compensation
-| Failure | Handling |
-|---|---|
-| Lua rejects (limit exceeded) | Roll back, return `422 DAILY_LIMIT_EXCEEDED`. No counter change. |
-| DB transaction definitively rolls back after a successful Lua commit (constraint violation, serialization error, exception before commit) | Compensation: `DECRBY key amount`. Best effort with retry. |
-| Commit outcome is unknown (connection lost during `COMMIT`) | **No compensation.** The transaction may have committed, and decrementing would under-count and let a customer exceed the limit. The counter stays over-counted (fail-closed). |
-| Compensation itself fails, or the process crashes after the Lua commit and before the DB commit | The counter is over-counted. The customer is limited more strictly until the key expires (at most 25 h). `payments.limit.compensation.total{outcome=FAILURE}` raises an alert. |
-| Redis unavailable | Ingress gate and commit both fail closed with `503 EXTERNAL_DEPENDENCY_UNAVAILABLE`, using a `20 ms` client timeout and a Resilience4j circuit breaker. |
+Status: **not implemented**. Slice 2 removed the Redis daily limit (counter, Lua script, ingress gate, compensation, warmup, circuit breaker, Redis starter and container) because it was never exercised by a real product need. P2P transfers currently have no per-day cap: the only limits are the sender's balance and the per-amount maximum of `Money`.
 
-Invariant: the Redis counter is always greater than or equal to the true committed daily total. It may over-count. It never under-counts, so the limit can never be exceeded.
-
-Idempotent replays return before step 8 (the Lua commit), so a retried request never increments the counter twice.
+When velocity or rate limiting is built, the design to start from is:
+- Per-wallet outgoing amount per local calendar day (the wallet's own immutable `time_zone`), key `limit:{wallet_id}:{yyyyMMdd}`, integer units of 1/10,000 ILS, TTL 25 h.
+- A read-only ingress gate plus an authoritative atomic Lua commit under the source wallet row lock, compensated only on a definitive rollback (an unknown commit outcome must stay over-counted: fail-closed).
+- Request-rate limiting for `/auth/login` and `/users/search` (enumeration through the phone-naming 404) as a separate Redis token bucket.
+- It would reintroduce `DAILY_LIMIT_EXCEEDED` (422) and a dependency on Redis availability, to be decided then (fail-closed vs fail-open).
 
 ---
 
@@ -342,7 +335,6 @@ Idempotent replays return before step 8 (the Lua commit), so a retried request n
 
 | Decision | Chosen | Alternative | Why chosen | Cost accepted |
 |---|---|---|---|---|
-| Daily limit enforcement | **Double-Check**: read-only ingress gate plus atomic Lua commit inside the DB lock, with compensation | **Pre-Reservation**: reserve in Redis first, then run the DB transaction, then confirm or release | The commit is serialized under the wallet row lock, so there is no reservation lifecycle, no reservation TTL, and no leaked reservations. The gate sheds over-limit traffic before it uses a DB connection. | A remote Redis call happens inside the DB transaction (bounded by a `20 ms` timeout), which extends row-lock hold time. Compensation can over-count after crashes. Both are fail-closed. |
 | Deadlock prevention | **Ascending `wallet_id` lock ordering** with `SELECT ... FOR UPDATE` | **FIFO queue** per wallet (a serialized command queue or actor) | No cycles are possible. There is no extra infrastructure, no queue to replicate, and latency is a single DB round trip. | Contending transfers on one hot wallet wait on the row lock (about `200 TPS` per wallet ceiling). Lock wait time counts against the latency budget. |
 | Async publication | **Outbox Sweeper** with `FOR UPDATE SKIP LOCKED`, `locked_until` lease, and exponential backoff | **Direct Kafka publish** after commit (or inside the transaction) | The business state and the event commit atomically. A Kafka outage cannot lose events or fail transfers, and the sweeper never holds a DB transaction open during network I/O. | Added latency (about 100 ms to seconds) before settlement, a polling load on PostgreSQL, and at-least-once duplicates. |
 | Settlement trigger | **Outbox events carry facts** (`TRANSFER_CREATED`). Funds move synchronously and the consumer only confirms settlement. | **Command-sourced consumer**: the API only records a command and a Kafka consumer moves the money | The `p99 < 150 ms` caller gets an authoritative result and a balance that is already correct. No async window exists where a debit is "accepted but not applied". | Settlement failure needs an explicit reversal flow instead of simply never applying the command. |
@@ -356,7 +348,7 @@ Idempotent replays return before step 8 (the Lua commit), so a retried request n
 ## 7. Decisions (All APPROVED)
 1. **APPROVED:** Relax `CHECK (balance >= 0)` for `SYSTEM_FUNDING` wallets only (section 2.1), with 16 deterministic sharded funding wallets kept in `wallets` to preserve foreign keys. Deposits debit them with a lock-free atomic `UPDATE` and never take an explicit `FOR UPDATE` on them (sections 2.4, 3.3, 6).
 2. **APPROVED:** Add the immutability trigger and the deferred zero-sum constraint trigger on `ledger_entries` (section 4.3).
-3. **APPROVED:** Keep the Redis `Lua` commit inside the DB transaction with a `20 ms` timeout, accepting a remote call in the transaction (section 5.4). This deviates from the generic "no remote calls inside a DB transaction" rule.
+3. **SUPERSEDED (Slice 2):** the Redis `Lua` limit commit was removed together with Redis; velocity limiting is TBD (section 5).
 4. **APPROVED:** Exempt `POST /wallets` from the `Idempotency-Key` header (natural idempotency).
 5. **APPROVED:** Settlement failure produces a `REVERSAL` transaction (section 3.2, step 14).
 
@@ -367,11 +359,8 @@ Idempotent replays return before step 8 (the Lua commit), so a retried request n
 - `Money` rejects more than 4 decimal places instead of silently rounding, and caps a single amount at 12 integer digits so `NUMERIC(19,4)` can never overflow.
 
 ## 9. Implementation Notes (Milestone 2, APPROVED refinements)
-- **Replay before gate:** the transfer flow looks up `(source wallet, Idempotency-Key)` before the Redis ingress gate, so a retry of an already completed transfer returns `200` even when the wallet has since reached its daily limit. Cost: one indexed read per transfer.
-- **Compensation trigger:** the counter is compensated from a transaction synchronization (`afterCompletion`) only on `STATUS_ROLLED_BACK`. A commit-time failure that Spring reports as a transaction exception (unknown outcome) is not compensated, and neither is a failed or timed-out Lua call. This implements the fail-closed rule in section 5.5 and is pinned by `TransferCompensationSemanticsTest`.
-- **Redis adapter placement:** `RedisDailyLimitStore` lives in `com.platform.core.repository.redis`. The `RedisScript` bean and the `Clock` bean are wired in `config`.
-- **Configurable timeout:** `spring.data.redis.timeout` is `${REDIS_COMMAND_TIMEOUT:200ms}` and the separate socket `spring.data.redis.connect-timeout` is `${REDIS_CONNECT_TIMEOUT:500ms}` (a shared 20 ms value made the Lettuce handshake fail on Windows Docker Desktop with "Connection initialization timed out"). A cold JVM exceeded 20 ms on the first Redis call (connection plus script load) and produced a spurious `503`, so `RedisWarmup` opens the connection and loads the script at startup. Integration tests run with a `2s` timeout to keep them independent of machine load; the production command default stays `200ms`.
-- **Metrics:** transfers reuse `payments.transactions.*` with `flow=P2P_TRANSFER`. New bounded counters: `payments.limit.compensation.total{outcome}` and `payments.limit.gate.rejections.total{flow}`.
+- **Replay first:** the transfer flow looks up `(source wallet, Idempotency-Key)` before opening the DB transaction, so a retry of a stored transfer returns `200`. Cost: one indexed read per transfer. (Slice 2: the Redis ingress gate no longer exists.)
+- **Metrics:** transfers reuse `payments.transactions.*` with `flow=P2P_TRANSFER`. (The limit counters were removed in Slice 2.)
 - **Deferred to Milestone 3:** `GET /api/v1/transactions/{id}`.
 
 
@@ -413,7 +402,7 @@ A failure of the credit (for example a database error) rolls back the user and t
 - **Filter chain:** public `/api/v1/auth/**`, `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**`, `/actuator/health/**`, `/actuator/prometheus`, `/error`; every other `/api/v1/**` needs authentication; anything else is denied. CSRF, sessions, form login and HTTP Basic are off. `CorrelationFilter` runs first, so security failures carry the request `tid`.
 - **Failures as RFC-7807:** `ProblemAuthenticationEntryPoint` (401, `WWW-Authenticate: Bearer`) and `ProblemAccessDeniedHandler` (403) write the same body shape as `GlobalExceptionHandler` (`errorCode`, `tid`) and the same single WARN line. The 401 detail is always `Authentication failed.`: the reason a token failed is never revealed.
 - **Passwords:** `BCryptPasswordEncoder(12)` (`app.security.bcrypt-strength`, tests use 4). Login does a dummy BCrypt match when the phone is unknown, so an unknown phone and a wrong password return the same `401` after the same work. The password, its hash and the raw phone never appear in a log line; `HttpDebugLoggingFilter` redacts every body under `/api/v1/auth/` and `/api/v1/users/` and masks `phone=` in query strings. Caveat: with the development SQL bind tracing on (`StatementCreatorUtils` at TRACE) the local console shows the BCrypt hash and the phone as SQL parameters; the password never reaches SQL.
-- **Ownership (approved):** `TransferService` requires the source wallet to belong to the caller, checked before the idempotency replay (`403 ACCESS_DENIED`, identical for unknown and funding wallets). `GET /transactions/{id}` returns `404` unless the caller owns the source or target wallet, so existence is not revealed.
+- **Ownership (approved, reshaped in Slice 2):** the transfer sender is always the JWT user: there is no source wallet in the request, so spending from another user's wallet is impossible by construction (the former `403` ownership guard is gone). `GET /transactions/{id}` returns `404` unless the caller owns the source or target wallet, so existence is not revealed.
 - **Known gaps (deferred):** no rate limiting on `/auth/login` and `/users/search` (the 404 that names the phone makes enumeration possible), no account lockout, no token revocation or refresh, `405` for a wrong method on a mapped path is still reported as `500` by the catch-all handler.
 
 ### 11.3 Observability
@@ -428,3 +417,59 @@ A failure of the credit (for example a database error) rolls back the user and t
 10. **APPROVED:** JaCoCo gate (80% line, 75% branch) on the business packages `domain`, `service`, `api`, `security` (`mvn verify`; infrastructure adapters are covered by Testcontainers tests but not gated).
 11. **APPROVED:** development-only default JWT secret in `application.yml`; production injects `JWT_SECRET`.
 - Flyway files were renumbered in place (`users` is now `V1`): a database created before this slice must be recreated (checksum change).
+
+## 12. Slice 2: Transfer by Phone Number, API Packages, Redis Removal (APPROVED)
+- **Contract:** `POST /api/v1/transfers {recipientPhoneNumber, amount, currency?}` with a mandatory `Idempotency-Key`. The sender is the JWT subject; `sourceWalletId` and `targetWalletId` are gone from the request. `currency` is optional (default `ILS`); anything else is a `400` because `Money` supports `ILS` only, so `CURRENCY_MISMATCH` (domain rule between the two locked wallets) stays dormant until a second currency exists.
+- **Resolution order (no money moves before all of it succeeds):** idempotency key (400) ---> amount and phone (400, phone normalized to E.164) ---> sender wallet of the JWT user (404) ---> recipient user by phone (404 naming the phone, masked in the log line) ---> recipient wallet ---> same wallet (422 `SELF_TRANSFER_NOT_ALLOWED`) ---> replay lookup on `(sender wallet, key)` ---> one ACID transaction (ordered `FOR UPDATE`, `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, balances, zero-sum ledger, outbox event).
+- **Idempotency:** `request_hash` covers the resolved wallet ids, amount and currency, so the same key with another recipient or amount is `409 IDEMPOTENCY_KEY_REUSED`.
+- **Redis removed:** the daily limit, `RedisWarmup`, the Lua script, `spring-boot-starter-data-redis`, the Resilience4j circuit-breaker configuration and dependency (its only user), the Redis container in `docker-compose.yml` and in the tests. `Wallet.DEFAULT_ZONE` replaces `DailyLimit.DEFAULT_ZONE`. Trade-off accepted: no per-day cap until section 5 is built.
+- **API packages:** `api.controller` (REST controllers), `api.advice` (`GlobalExceptionHandler`), `api.dto`, `api.filter` (`HttpDebugLoggingFilter`), `api.security` (`CurrentUser`, `Problem*` security handlers). Pinned by `ArchitectureTest`.
+- **Tests:** fast `TransferServiceTest` (mocked ports, 13 cases); the Testcontainers tests were adapted in this slice and run GREEN in the `mvn verify` after Slice 4.
+
+## 13. Slices 3 and 4: Payment Requests and Transaction History (APPROVED)
+
+### 13.1 Payment request lifecycle
+```text
+ requester ---> POST /payment-requests {payerPhoneNumber, amount, note?}  Idempotency-Key
+                 payer = user by phone (404 naming the phone) ; payer == requester ---> 422 SELF_TRANSFER_NOT_ALLOWED
+                 replay on (requester_id, key): same SHA-256 ---> 200 | different ---> 409 IDEMPOTENCY_KEY_REUSED
+                 INSERT status PENDING ---> 201
+
+ payer     ---> POST /payment-requests/{id}/accept   Idempotency-Key (required)
+                 BEGIN
+                   SELECT payment_requests ... FOR UPDATE            404 if missing
+                   caller != payer                                    403 ACCESS_DENIED
+                   ACCEPTED                                           ---> COMMIT, 200 replay (no second transfer)
+                   REJECTED                                           ---> 422 INVALID_STATE_TRANSITION
+                   TransferExecutor (payer ---> requester, key "payment-request:<id>"):
+                     INSERT transactions ON CONFLICT DO NOTHING ; SELECT wallets ... ORDER BY wallet_id FOR UPDATE ;
+                     CURRENCY_MISMATCH / INSUFFICIENT_FUNDS ---> ROLLBACK (request stays PENDING) ;
+                     UPDATE wallets x2 ; INSERT ledger_entries x2 (zero-sum) ; INSERT outbox_events (TRANSFER_CREATED)
+                   UPDATE payment_requests SET status = 'ACCEPTED', transaction_id = ?, resolved_at = NOW() WHERE status = 'PENDING'
+                 COMMIT ---> 200
+
+ payer     ---> POST /payment-requests/{id}/reject
+                 BEGIN ; FOR UPDATE ; 403 if not the payer ;
+                 REJECTED ---> 200 replay | ACCEPTED ---> 422 INVALID_STATE_TRANSITION | PENDING ---> REJECTED ---> 200
+```
+
+### 13.2 Decisions
+1. **One shared money mover:** `TransferExecutor` is used by `TransferService` and by accept, so a payment request transfer has exactly the invariants of a direct transfer (ordered locks, zero-sum ledger, outbox). Accept is not a second implementation.
+2. **Lock order:** request row first, then both wallets in ascending `wallet_id`. Only payment request flows lock a request row, and they always do it first, so no wait-for cycle can form with transfers, deposits or settlement.
+3. **Replay of accept by state, not by key:** the request has one `idempotency_key` column (the creator's). The accept header is validated (required, at most 64 characters) but the replay is decided by the locked status: `ACCEPTED` returns the stored result. Money cannot move twice because the transfer key is the deterministic `payment-request:<requestId>` and the status check runs under the row lock. Rejected accepts are not cached, so a retry after `INSUFFICIENT_FUNDS` can succeed after the payer tops up.
+4. **Authorization:** only the payer can accept or reject (`403`), checked after the row lock and before anything is read or written. The requester, the payer and every caller identity come from the JWT, never from the body. A missing request is `404`; a request of strangers is `403`, because the 128-bit id is unguessable and the spec asks for `403`.
+5. **Idempotency key length stays 64** (same validator and column size as `transactions`) instead of the originally proposed 128.
+6. **Migration number:** `V6__payment_requests.sql` (`V5` is the outbox).
+
+### 13.3 Transaction history
+- `GET /api/v1/transactions?page=0&size=20`, `size` 1..100, offset pagination, `ORDER BY created_at DESC, transaction_id DESC` (the id breaks ties so pages are stable).
+- The wallet is the caller's own; there is no wallet parameter. Direction: the caller's wallet is the source then `OUTGOING`; else the source is a `SYSTEM_FUNDING` wallet then `SYSTEM_CREDIT` (deposits and the registration credit, `counterparty` is `null`); else `INCOMING`. The counterparty phone and name come from the other wallet's owner.
+- Accepted limitation: offset pagination degrades on very deep pages and can shift while rows are added; cursor (keyset) pagination is TBD (README section 9).
+
+### 13.4 Observability and metrics
+- Logs: `flow=PAYMENT_REQUEST`, `step` in `CREATE`, `ACCEPT`, `REJECT`, `STATE_LOCK`, `ACCEPT_TRANSFER`; DEBUG checkpoints for each gate decision; phone numbers masked.
+- Metric: `payments.payment_requests.total{operation=CREATE|ACCEPT|REJECT|LIST, outcome}` (closed enums). An accepted request also increments `payments.transactions.total{flow=P2P_TRANSFER}`.
+
+### 13.5 Verification status
+- Fast unit tests GREEN (213 in `core-service`): `PaymentRequestServiceTest`, `PaymentRequestStatusTest`, `TransactionDirectionTest`, `TransactionHistoryServiceTest`, plus the unchanged `TransferServiceTest` after the `TransferExecutor` extraction.
+- `PaymentRequestApiIntegrationTest` and `TransactionHistoryApiIntegrationTest` (including 8 concurrent accepts producing one transfer) ran GREEN in `mvn verify` (2026-12-21: 368 core-service tests, 0 failures, JaCoCo gate met).

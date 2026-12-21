@@ -1,14 +1,9 @@
 package com.platform.core.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.platform.core.domain.DailyLimit;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,16 +15,21 @@ import java.util.concurrent.TimeUnit;
 
 public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegrationTest {
 
-    @Autowired
-    protected StringRedisTemplate redis;
-
-    @Autowired
-    protected Clock clock;
-
+    /** Transfers from the owner of {@code source} to the owner of {@code target}, addressed by phone number. */
     protected ResponseEntity<JsonNode> transfer(UUID source, UUID target, String amount, String idempotencyKey) {
-        String body = "{\"sourceWalletId\":\"" + source + "\",\"targetWalletId\":\"" + target
-                + "\",\"amount\":" + amount + "}";
-        return postAs(tokenOfWallet(source), "/api/v1/transfers", body, idempotencyKey);
+        return transferToPhone(tokenOfWallet(source), phoneOfWallet(target), amount, idempotencyKey);
+    }
+
+    protected ResponseEntity<JsonNode> transferToPhone(String token, String phone, String amount, String idempotencyKey) {
+        String body = "{\"recipientPhoneNumber\":\"" + phone + "\",\"amount\":" + amount + "}";
+        return postAs(token, "/api/v1/transfers", body, idempotencyKey);
+    }
+
+    /** Phone number of the wallet owner, or a well-formed unregistered number when the wallet has no owner. */
+    protected String phoneOfWallet(UUID walletId) {
+        List<String> phones = jdbc.queryForList("SELECT u.phone_number FROM users u JOIN wallets w ON w.user_id = u.user_id "
+                + "WHERE w.wallet_id = ?", String.class, walletId);
+        return phones.isEmpty() ? "+972590000000" : phones.get(0);
     }
 
     protected UUID fundedWallet(String amount) {
@@ -38,15 +38,6 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
             deposit(wallet, amount, UUID.randomUUID().toString());
         }
         return wallet;
-    }
-
-    protected long usedUnits(UUID wallet) {
-        return usedUnits(wallet, DailyLimit.DEFAULT_ZONE);
-    }
-
-    protected long usedUnits(UUID wallet, ZoneId zone) {
-        String value = redis.opsForValue().get(DailyLimit.keyFor(wallet, zone, clock.instant()));
-        return value == null ? 0L : Long.parseLong(value);
     }
 
     protected UUID fundedWallet(String amount, String timeZone) {

@@ -37,6 +37,10 @@ public final class ResourceNotFoundException extends PlatformException {
         return new ResourceNotFoundException("Wallet of user " + userId + " was not found.", null);
     }
 
+    public static ResourceNotFoundException paymentRequest(UUID requestId) {
+        return new ResourceNotFoundException("Payment request " + requestId + " was not found.", null);
+    }
+
     public static ResourceNotFoundException transaction(UUID transactionId) {
         return new ResourceNotFoundException("Transaction " + transactionId + " was not found.", null);
     }

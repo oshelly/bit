@@ -10,7 +10,7 @@ public final class BusinessRuleException extends PlatformException {
         super(ErrorCode.BUSINESS_RULE_VIOLATION, cause);
     }
 
-    /** Use for a specific business error such as {@code INSUFFICIENT_FUNDS} or {@code DAILY_LIMIT_EXCEEDED}. */
+    /** Use for a specific business error such as {@code INSUFFICIENT_FUNDS} or {@code SELF_TRANSFER_NOT_ALLOWED}. */
     public BusinessRuleException(ErrorCode errorCode) {
         super(errorCode);
     }

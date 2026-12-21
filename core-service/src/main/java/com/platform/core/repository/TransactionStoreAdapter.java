@@ -1,6 +1,11 @@
 package com.platform.core.repository;
 
 import com.platform.core.domain.Money;
+import com.platform.core.domain.PageResult;
+import com.platform.core.domain.PhoneNumber;
+import com.platform.core.domain.TransactionDirection;
+import com.platform.core.domain.TransactionHistoryItem;
+import com.platform.core.domain.WalletType;
 import com.platform.core.domain.Transaction;
 import com.platform.core.domain.TransactionStatus;
 import com.platform.core.domain.TransactionType;
@@ -73,5 +78,38 @@ public class TransactionStoreAdapter implements TransactionStore {
     public boolean markFailedIfPending(UUID transactionId, String failureReason) {
         return jdbc.update("UPDATE transactions SET status = 'FAILED', failure_reason = ?, version = version + 1, "
                 + "updated_at = NOW() WHERE transaction_id = ? AND status = 'PENDING'", failureReason, transactionId) == 1;
+    }
+
+    @Override
+    public PageResult<TransactionHistoryItem> findHistory(UUID walletId, int page, int size) {
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM transactions WHERE source_wallet_id = ? OR target_wallet_id = ?", Long.class,
+                walletId, walletId);
+        List<TransactionHistoryItem> items = jdbc.query(
+                "SELECT t.transaction_id, t.created_at, t.amount, t.currency, t.transaction_type, t.status, "
+                        + "t.source_wallet_id, sw.wallet_type AS source_type, cu.phone_number, cu.full_name "
+                        + "FROM transactions t "
+                        + "JOIN wallets sw ON sw.wallet_id = t.source_wallet_id "
+                        + "LEFT JOIN wallets cw ON cw.wallet_id = "
+                        + "  CASE WHEN t.source_wallet_id = ? THEN t.target_wallet_id ELSE t.source_wallet_id END "
+                        + "LEFT JOIN users cu ON cu.user_id = cw.user_id "
+                        + "WHERE t.source_wallet_id = ? OR t.target_wallet_id = ? "
+                        + "ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> {
+                    boolean outgoing = walletId.equals(rs.getObject("source_wallet_id", UUID.class));
+                    boolean fundingSource = WalletType.SYSTEM_FUNDING.name().equals(rs.getString("source_type"));
+                    String phone = rs.getString("phone_number");
+                    return new TransactionHistoryItem(
+                            rs.getObject("transaction_id", UUID.class),
+                            rs.getTimestamp("created_at").toInstant(),
+                            Money.of(rs.getBigDecimal("amount"), rs.getString("currency").trim()),
+                            TransactionType.valueOf(rs.getString("transaction_type")),
+                            TransactionStatus.valueOf(rs.getString("status")),
+                            TransactionDirection.of(outgoing, fundingSource),
+                            phone == null ? null : PhoneNumber.of(phone),
+                            rs.getString("full_name"));
+                },
+                walletId, walletId, walletId, size, (long) page * size);
+        return new PageResult<>(items, page, size, total == null ? 0 : total);
     }
 }

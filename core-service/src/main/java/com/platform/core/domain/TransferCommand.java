@@ -1,6 +1,7 @@
 package com.platform.core.domain;
 
 import com.platform.core.domain.exception.BusinessRuleException;
+import com.platform.core.domain.exception.ErrorCode;
 import com.platform.core.domain.exception.InvalidRequestException;
 
 import java.util.UUID;
@@ -20,7 +21,7 @@ public record TransferCommand(UUID sourceWalletId, UUID targetWalletId, Money am
         }
         amount.requirePositive();
         if (sourceWalletId.equals(targetWalletId)) {
-            throw new BusinessRuleException();
+            throw new BusinessRuleException(ErrorCode.SELF_TRANSFER_NOT_ALLOWED);
         }
         return new TransferCommand(sourceWalletId, targetWalletId, amount);
     }

@@ -21,6 +21,11 @@ public final class RequestHash {
                 + "|" + amount.currency());
     }
 
+    public static String paymentRequest(UUID payerId, Money amount, String note) {
+        return sha256("PAYMENT_REQUEST|" + payerId + "|" + amount.amount().toPlainString() + "|" + amount.currency()
+                + "|" + (note == null ? "" : note));
+    }
+
     public static String reversal(UUID originalTransactionId) {
         return sha256("REVERSAL|" + originalTransactionId);
     }

@@ -151,7 +151,6 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
         deposit(source, "100", UUID.randomUUID().toString());
         UUID target = createWalletId(uniqueCustomer());
         String transferTx = txId(transfer(source, target, "40", UUID.randomUUID().toString()));
-        long usedBefore = usedUnits(source);
         policy.reject(UUID.fromString(transferTx));
 
         sweeper.sweepOnce();
@@ -160,7 +159,6 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
         assertThat(reversalCount(transferTx)).isEqualTo(1);
         assertThat(balanceOf(source)).isEqualByComparingTo("100");
         assertThat(balanceOf(target)).isEqualByComparingTo("0");
-        assertThat(usedUnits(source)).isEqualTo(usedBefore);
 
         double alreadySettled = counter("payments.settlement.total", "outcome", "ALREADY_SETTLED");
         redeliver(source.toString(), transferTx);

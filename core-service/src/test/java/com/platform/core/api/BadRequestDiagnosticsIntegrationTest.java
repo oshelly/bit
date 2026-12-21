@@ -25,19 +25,19 @@ class BadRequestDiagnosticsIntegrationTest extends AbstractTransferIntegrationTe
     void malformedJsonBodyIsABadRequestNotAServerError() {
         UUID source = fundedWallet("10");
 
-        ResponseEntity<JsonNode> response = postAs(tokenOfWallet(source), "/api/v1/transfers", "{\"sourceWalletId\": ", UUID.randomUUID().toString());
+        ResponseEntity<JsonNode> response = postAs(tokenOfWallet(source), "/api/v1/transfers", "{\"recipientPhoneNumber\": ", UUID.randomUUID().toString());
 
         assertBadRequest(response, "INVALID_REQUEST", "Malformed request body: invalid JSON");
         assertThat(balanceOf(source)).isEqualByComparingTo("10");
     }
 
     @Test
-    void invalidUuidInTheBodyNamesTheFieldButNotTheValue() {
+    void invalidRecipientPhoneNamesTheFieldButNotTheValue() {
         ResponseEntity<JsonNode> response = postAs(tokenFor(UUID.randomUUID()), "/api/v1/transfers",
-                "{\"sourceWalletId\":\"private-value-123\",\"targetWalletId\":\"" + UUID.randomUUID() + "\",\"amount\":1}",
-                UUID.randomUUID().toString());
+                "{\"recipientPhoneNumber\":\"private-value-123\",\"amount\":1}", UUID.randomUUID().toString());
 
-        assertBadRequest(response, "INVALID_REQUEST", "sourceWalletId: invalid value, expected UUID");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().path("detail").asText()).contains("recipientPhoneNumber");
         assertThat(response.getBody().toString()).doesNotContain("private-value-123");
     }
 
@@ -53,8 +53,7 @@ class BadRequestDiagnosticsIntegrationTest extends AbstractTransferIntegrationTe
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         JsonNode errors = response.getBody().path("errors");
-        assertThat(errors.path("sourceWalletId").asText()).isEqualTo("must not be null");
-        assertThat(errors.path("targetWalletId").asText()).isEqualTo("must not be null");
+        assertThat(errors.path("recipientPhoneNumber").asText()).isEqualTo("must not be blank");
         assertThat(errors.path("amount").asText()).isEqualTo("must not be null");
     }
 }

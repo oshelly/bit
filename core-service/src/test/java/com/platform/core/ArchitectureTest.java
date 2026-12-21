@@ -6,6 +6,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.Test;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 class ArchitectureTest {
@@ -150,5 +151,37 @@ class ArchitectureTest {
     @Test
     void domainAndServiceMustNotDependOnIllegalArgumentException() {
         DOMAIN_AND_SERVICE_MUST_NOT_DEPEND_ON_ILLEGAL_ARGUMENT_EXCEPTION.check(CORE_CLASSES);
+    }
+
+    @Test
+    void restControllersLiveInTheApiControllerPackage() {
+        classes().that().areAnnotatedWith(org.springframework.web.bind.annotation.RestController.class)
+                .should().resideInAPackage("com.platform.core.api.controller").check(CORE_CLASSES);
+    }
+
+    @Test
+    void controllerAdviceLivesInTheApiAdvicePackage() {
+        classes().that().areAnnotatedWith(org.springframework.web.bind.annotation.RestControllerAdvice.class)
+                .should().resideInAPackage("com.platform.core.api.advice").check(CORE_CLASSES);
+    }
+
+    @Test
+    void servletFiltersLiveInTheApiFilterPackage() {
+        classes().that().areAssignableTo(org.springframework.web.filter.OncePerRequestFilter.class)
+                .and().resideInAPackage("com.platform.core.api..")
+                .should().resideInAPackage("com.platform.core.api.filter").check(CORE_CLASSES);
+    }
+
+    @Test
+    void requestAndResponseDtosLiveInTheApiDtoPackage() {
+        classes().that().haveSimpleNameEndingWith("Request").or().haveSimpleNameEndingWith("Response")
+                .and().resideInAPackage("com.platform.core.api..").and().areTopLevelClasses()
+                .should().resideInAPackage("com.platform.core.api.dto").check(CORE_CLASSES);
+    }
+
+    @Test
+    void nothingMayDependOnRedis() {
+        noClasses().should().dependOnClassesThat().resideInAnyPackage(
+                "org.springframework.data.redis..", "io.lettuce..", "redis.clients..").check(CORE_CLASSES);
     }
 }

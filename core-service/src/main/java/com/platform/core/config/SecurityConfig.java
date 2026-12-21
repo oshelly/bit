@@ -1,7 +1,7 @@
 package com.platform.core.config;
 
-import com.platform.core.api.ProblemAccessDeniedHandler;
-import com.platform.core.api.ProblemAuthenticationEntryPoint;
+import com.platform.core.api.security.ProblemAccessDeniedHandler;
+import com.platform.core.api.security.ProblemAuthenticationEntryPoint;
 import com.platform.core.domain.port.PasswordHasher;
 import com.platform.core.domain.port.TokenIssuer;
 import com.platform.core.security.BcryptPasswordHasher;

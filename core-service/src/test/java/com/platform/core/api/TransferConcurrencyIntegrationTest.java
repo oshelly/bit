@@ -31,8 +31,6 @@ class TransferConcurrencyIntegrationTest extends AbstractTransferIntegrationTest
         assertThat(balanceOf(b)).isEqualByComparingTo("1000");
         assertThat(ledgerSumOf(a)).isEqualByComparingTo(balanceOf(a));
         assertThat(ledgerSumOf(b)).isEqualByComparingTo(balanceOf(b));
-        assertThat(usedUnits(a)).isEqualTo(16 * 100_000L);
-        assertThat(usedUnits(b)).isEqualTo(16 * 100_000L);
     }
 
     @Test
@@ -57,29 +55,6 @@ class TransferConcurrencyIntegrationTest extends AbstractTransferIntegrationTest
             received = received.add(balanceOf(target));
         }
         assertThat(received).isEqualByComparingTo("100");
-        assertThat(usedUnits(source)).isEqualTo(1_000_000L);
-    }
-
-    @Test
-    void parallelTransfersNeverExceedTheDailyLimitAndTheCounterMatchesTheLedger() throws Exception {
-        UUID source = fundedWallet("10000");
-        UUID target = fundedWallet("0");
-        int threads = 24;
-
-        List<ResponseEntity<JsonNode>> responses = runConcurrently(threads, i ->
-                transfer(source, target, "400", UUID.randomUUID().toString()));
-
-        assertThat(count(responses, 201)).isEqualTo(12);
-        assertThat(count(responses, 422)).isEqualTo(12);
-        assertThat(countWithErrorCode(responses, "DAILY_LIMIT_EXCEEDED")).isEqualTo(12);
-        assertThat(balanceOf(source)).isEqualByComparingTo("5200");
-        assertThat(balanceOf(target)).isEqualByComparingTo("4800");
-        assertThat(usedUnits(source)).isEqualTo(48_000_000L);
-        BigDecimal debited = jdbc.queryForObject(
-                "SELECT COALESCE(-SUM(l.amount), 0) FROM ledger_entries l JOIN transactions t "
-                        + "ON t.transaction_id = l.transaction_id WHERE l.wallet_id = ? AND t.transaction_type = 'TRANSFER' "
-                        + "AND l.entry_type = 'DEBIT'", BigDecimal.class, source);
-        assertThat(debited).isEqualByComparingTo("4800");
     }
 
     @Test
@@ -99,7 +74,6 @@ class TransferConcurrencyIntegrationTest extends AbstractTransferIntegrationTest
         assertThat(transactionIds).hasSize(1);
         assertThat(balanceOf(source)).isEqualByComparingTo("900");
         assertThat(balanceOf(target)).isEqualByComparingTo("100");
-        assertThat(usedUnits(source)).isEqualTo(1_000_000L);
     }
 
     @Test

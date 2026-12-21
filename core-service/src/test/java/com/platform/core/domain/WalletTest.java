@@ -50,12 +50,12 @@ class WalletTest {
     @Test
     void fundingWalletUsesTheDefaultTimeZone() {
         assertThat(Wallet.fundingWallet(FundingWallets.walletIdForShard(0), 0).timeZone())
-                .isEqualTo(DailyLimit.DEFAULT_ZONE);
+                .isEqualTo(Wallet.DEFAULT_ZONE);
     }
 
     @Test
     void parseTimeZoneDefaultsWhenAbsent() {
-        assertThat(Wallet.parseTimeZone(null)).isEqualTo(DailyLimit.DEFAULT_ZONE);
+        assertThat(Wallet.parseTimeZone(null)).isEqualTo(Wallet.DEFAULT_ZONE);
     }
 
     @Test
@@ -129,6 +129,6 @@ class WalletTest {
     @Test
     void customerWalletRequiresAUser() {
         assertThatThrownBy(() -> new Wallet(UUID.randomUUID(), null, WalletType.CUSTOMER, Money.zero(), 0L,
-                Instant.now(), DailyLimit.DEFAULT_ZONE)).isInstanceOf(NullPointerException.class);
+                Instant.now(), Wallet.DEFAULT_ZONE)).isInstanceOf(NullPointerException.class);
     }
 }

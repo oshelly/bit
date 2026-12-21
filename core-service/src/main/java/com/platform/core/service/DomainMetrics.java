@@ -16,8 +16,6 @@ public class DomainMetrics {
 
     private static final String TOTAL = "payments.transactions.total";
     private static final String DURATION = "payments.transactions.duration";
-    private static final String COMPENSATION = "payments.limit.compensation.total";
-    private static final String GATE_REJECTIONS = "payments.limit.gate.rejections.total";
 
     private static final String OUTBOX_PUBLISHED = "payments.outbox.published.total";
     private static final String OUTBOX_DEAD = "payments.outbox.dead.total";
@@ -36,11 +34,6 @@ public class DomainMetrics {
                 .record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
     }
 
-    /** Outcome of a daily-limit compensation: {@code SUCCESS} or {@code FAILURE}. */
-    public void recordCompensation(Outcome outcome) {
-        registry.counter(COMPENSATION, "outcome", outcome.name()).increment();
-    }
-
     /** One registration or login attempt: only the operation and the closed outcome set are tagged. */
     public void recordAuth(AuthOperation operation, AuthOutcome outcome) {
         registry.counter("payments.auth.total", "operation", operation.name(), "outcome", outcome.name()).increment();
@@ -56,9 +49,10 @@ public class DomainMetrics {
         return AuthOutcome.FAILURE;
     }
 
-    /** A request rejected by the read-only ingress gate before it reached the database. */
-    public void recordGateRejection(Flow flow) {
-        registry.counter(GATE_REJECTIONS, "flow", flow.name()).increment();
+    /** One payment request operation: only the operation and the closed outcome set are tagged. */
+    public void recordPaymentRequest(PaymentRequestOperation operation, Outcome outcome) {
+        registry.counter("payments.payment_requests.total", "operation", operation.name(), "outcome", outcome.name())
+                .increment();
     }
 
     /** Result of one publication attempt by the outbox sweeper: {@code SUCCESS} or {@code FAILURE}. */
@@ -91,9 +85,6 @@ public class DomainMetrics {
         if (exception instanceof PlatformException platform) {
             if (platform.errorCode() == ErrorCode.INSUFFICIENT_FUNDS) {
                 return Outcome.INSUFFICIENT_FUNDS;
-            }
-            if (platform.errorCode() == ErrorCode.DAILY_LIMIT_EXCEEDED) {
-                return Outcome.DAILY_LIMIT_EXCEEDED;
             }
             if (platform instanceof ConflictException) {
                 return Outcome.CONFLICT;
