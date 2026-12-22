@@ -7,7 +7,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.platform.core.security.JwtProperties;
-import com.platform.core.security.JwtTokenIssuer;
+import com.platform.core.TestJwtIssuer;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,7 +65,7 @@ class SecurityIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     private String tokenWith(JwtProperties properties, Clock clock) {
-        return new JwtTokenIssuer(properties, clock).issue(UUID.randomUUID()).token();
+        return new TestJwtIssuer(properties, clock).issue(UUID.randomUUID());
     }
 
     @Test
@@ -170,9 +170,9 @@ class SecurityIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void authEndpointsAreNotGuardedByTheTokenFilter() {
-        assertThat(post("/api/v1/auth/login", "{}", null).getStatusCode()).isNotIn(HttpStatus.UNAUTHORIZED,
-                HttpStatus.FORBIDDEN);
+    void authEndpointsDoNotExistHereAnymoreAndRequireAToken() {
+        // Credentials and tokens belong to identity-service: an unauthenticated login call is simply a protected path here.
+        assertThat(post("/api/v1/auth/login", "{}", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

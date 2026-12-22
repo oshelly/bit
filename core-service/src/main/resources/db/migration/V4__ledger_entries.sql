@@ -41,7 +41,7 @@ CREATE FUNCTION ledger_entries_assert_zero_sum() RETURNS trigger AS $$
 DECLARE
     total NUMERIC(19,4);
 BEGIN
-    SELECT COALESCE(SUM(amount), 0) INTO total FROM ledger_entries WHERE transaction_id = NEW.transaction_id;
+    SELECT COALESCE(SUM(amount), 0) INTO total FROM wallet.ledger_entries WHERE transaction_id = NEW.transaction_id;
     IF total <> 0 THEN
         RAISE EXCEPTION 'ledger zero-sum violated for transaction %: sum=%', NEW.transaction_id, total;
     END IF;

@@ -1,108 +1,26 @@
 <mxfile host="app.diagrams.net" version="24.7.17" type="device">
-  <diagram id="seq-1" name="1. Register &amp; Onboarding">
+  <diagram id="ms-seq" name="Async Provisioning Saga">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="a1" value="&lt;b&gt;Client&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="30" y="20" width="130" height="40" as="geometry"/></mxCell>
-        <mxCell id="a2" value="&lt;b&gt;AuthController&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="210" y="20" width="150" height="40" as="geometry"/></mxCell>
-        <mxCell id="a3" value="&lt;b&gt;AuthService&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="410" y="20" width="160" height="40" as="geometry"/></mxCell>
-        <mxCell id="a4" value="&lt;b&gt;User / Wallet / Ledger Repo&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="620" y="20" width="190" height="40" as="geometry"/></mxCell>
-        <mxCell id="a5" value="&lt;b&gt;JwtTokenProvider&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1"><mxGeometry x="860" y="20" width="150" height="40" as="geometry"/></mxCell>
+        <mxCell id="p1" value="&lt;b&gt;Client&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="30" y="20" width="130" height="40" as="geometry"/></mxCell>
+        <mxCell id="p2" value="&lt;b&gt;Users &amp;amp; Auth Service (8081)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="220" y="20" width="210" height="40" as="geometry"/></mxCell>
+        <mxCell id="p3" value="&lt;b&gt;Apache Kafka 4.0&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="500" y="20" width="180" height="40" as="geometry"/></mxCell>
+        <mxCell id="p4" value="&lt;b&gt;Wallet &amp;amp; Ledger Service (8080)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="750" y="20" width="220" height="40" as="geometry"/></mxCell>
         <mxCell id="l1" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="95" y="60" as="sourcePoint"/><mxPoint x="95" y="540" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="l2" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="285" y="60" as="sourcePoint"/><mxPoint x="285" y="540" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="l3" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="490" y="60" as="sourcePoint"/><mxPoint x="490" y="540" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="l4" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="715" y="60" as="sourcePoint"/><mxPoint x="715" y="540" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="l5" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="935" y="60" as="sourcePoint"/><mxPoint x="935" y="540" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m1" value="1. POST /api/v1/auth/register(phone, name, pass)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="95" y="100" as="sourcePoint"/><mxPoint x="285" y="100" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m2" value="2. register(RegisterCommand)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="285" y="150" as="sourcePoint"/><mxPoint x="490" y="150" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m3" value="3. PhoneNormalizer.toE164() + BCrypt(12)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="490" y="195" as="sourcePoint"/><mxPoint x="490" y="225" as="targetPoint"/><Array as="points"><mxPoint x="550" y="195"/><mxPoint x="550" y="225"/></Array></mxGeometry></mxCell>
-        <mxCell id="m4" value="4. ACID: insertUser() + insertCustomerWallet('ILS')" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="490" y="265" as="sourcePoint"/><mxPoint x="715" y="265" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m5" value="5. creditInitialBalance(1000 ILS from SYSTEM_FUNDING) + Zero-Sum Ledger" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="490" y="320" as="sourcePoint"/><mxPoint x="715" y="320" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m6" value="6. generateToken(userId, phone)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="490" y="380" as="sourcePoint"/><mxPoint x="935" y="380" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m7" value="7. JWT (HS256)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="935" y="420" as="sourcePoint"/><mxPoint x="490" y="420" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="m8" value="8. 201 Created (userId, walletId, balance=1000, token)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="285" y="475" as="sourcePoint"/><mxPoint x="95" y="475" as="targetPoint"/></mxGeometry></mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
-
-  <diagram id="seq-2" name="2. P2P Transfer by Phone">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-        <mxCell id="b1" value="&lt;b&gt;Client (JWT)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="40" as="geometry"/></mxCell>
-        <mxCell id="b2" value="&lt;b&gt;TransferController&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="180" y="20" width="140" height="40" as="geometry"/></mxCell>
-        <mxCell id="b3" value="&lt;b&gt;TransferService&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="360" y="20" width="140" height="40" as="geometry"/></mxCell>
-        <mxCell id="b4" value="&lt;b&gt;TransferExecutor&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="540" y="20" width="150" height="40" as="geometry"/></mxCell>
-        <mxCell id="b5" value="&lt;b&gt;Wallet / Tx / Ledger Repo&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="730" y="20" width="180" height="40" as="geometry"/></mxCell>
-        <mxCell id="b6" value="&lt;b&gt;OutboxRepository&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="950" y="20" width="140" height="40" as="geometry"/></mxCell>
-        <mxCell id="bl1" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="80" y="60" as="sourcePoint"/><mxPoint x="80" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bl2" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="250" y="60" as="sourcePoint"/><mxPoint x="250" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bl3" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="430" y="60" as="sourcePoint"/><mxPoint x="430" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bl4" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="615" y="60" as="sourcePoint"/><mxPoint x="615" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bl5" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="820" y="60" as="sourcePoint"/><mxPoint x="820" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bl6" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="1020" y="60" as="sourcePoint"/><mxPoint x="1020" y="580" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm1" value="1. POST /api/v1/transfers (Idempotency-Key, recipientPhone, amount)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="80" y="100" as="sourcePoint"/><mxPoint x="250" y="100" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm2" value="2. transfer(CurrentUser, TransferRequest)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="250" y="145" as="sourcePoint"/><mxPoint x="430" y="145" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm3" value="3. resolveRecipientByPhone(E.164) [404 if missing]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="430" y="190" as="sourcePoint"/><mxPoint x="820" y="190" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm4" value="4. executeTransfer(srcWallet, dstWallet, amount, key, hash)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="430" y="240" as="sourcePoint"/><mxPoint x="615" y="240" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm5" value="5. findByIdempotencyKey() [200 Replay | 409 Hash Conflict]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="615" y="285" as="sourcePoint"/><mxPoint x="820" y="285" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm6" value="6. lockByIdsForUpdate(ORDER BY wallet_id ASC) + validate balance &gt;= amount" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="615" y="335" as="sourcePoint"/><mxPoint x="820" y="335" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm7" value="7. updateBalances() + insertTx(PENDING) + insertZeroSumLedger()" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="615" y="390" as="sourcePoint"/><mxPoint x="820" y="390" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm8" value="8. insertOutboxEvent(PENDING) [Same ACID Tx]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="615" y="445" as="sourcePoint"/><mxPoint x="1020" y="445" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="bm9" value="9. HTTP 201 Created (transactionId, status=PENDING, newBalance)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="250" y="515" as="sourcePoint"/><mxPoint x="80" y="515" as="targetPoint"/></mxGeometry></mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
-
-  <diagram id="seq-3" name="3. Payment Request Accept">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-        <mxCell id="c1" value="&lt;b&gt;Payer (JWT)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="30" y="20" width="130" height="40" as="geometry"/></mxCell>
-        <mxCell id="c2" value="&lt;b&gt;PaymentRequestController&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="210" y="20" width="180" height="40" as="geometry"/></mxCell>
-        <mxCell id="c3" value="&lt;b&gt;PaymentRequestService&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="440" y="20" width="180" height="40" as="geometry"/></mxCell>
-        <mxCell id="c4" value="&lt;b&gt;PaymentRequestRepo&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="670" y="20" width="170" height="40" as="geometry"/></mxCell>
-        <mxCell id="c5" value="&lt;b&gt;TransferExecutor&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="890" y="20" width="160" height="40" as="geometry"/></mxCell>
-        <mxCell id="cl1" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="95" y="60" as="sourcePoint"/><mxPoint x="95" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cl2" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="300" y="60" as="sourcePoint"/><mxPoint x="300" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cl3" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="530" y="60" as="sourcePoint"/><mxPoint x="530" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cl4" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="755" y="60" as="sourcePoint"/><mxPoint x="755" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cl5" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="970" y="60" as="sourcePoint"/><mxPoint x="970" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm1" value="1. POST /api/v1/payment-requests/{id}/accept (Idempotency-Key)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="95" y="100" as="sourcePoint"/><mxPoint x="300" y="100" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm2" value="2. accept(CurrentUser, requestId, idempotencyKey)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="300" y="150" as="sourcePoint"/><mxPoint x="530" y="150" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm3" value="3. lockForUpdate(requestId) [403 if caller != payer | 422 if REJECTED]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="530" y="205" as="sourcePoint"/><mxPoint x="755" y="205" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm4" value="4. executeTransfer(payerWallet -&gt; requesterWallet) [Same ACID Tx]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="530" y="265" as="sourcePoint"/><mxPoint x="970" y="265" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm5" value="5. TransferResult(transactionId)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="970" y="315" as="sourcePoint"/><mxPoint x="530" y="315" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm6" value="6. updateStatus(ACCEPTED, transactionId, resolvedAt)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="530" y="370" as="sourcePoint"/><mxPoint x="755" y="370" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="cm7" value="7. HTTP 200 OK (status=ACCEPTED, transactionId)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="300" y="440" as="sourcePoint"/><mxPoint x="95" y="440" as="targetPoint"/></mxGeometry></mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
-
-  <diagram id="seq-4" name="4. Async Outbox &amp; Settlement">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-        <mxCell id="d1" value="&lt;b&gt;OutboxSweeper&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="30" y="20" width="140" height="40" as="geometry"/></mxCell>
-        <mxCell id="d2" value="&lt;b&gt;OutboxRepository&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="220" y="20" width="160" height="40" as="geometry"/></mxCell>
-        <mxCell id="d3" value="&lt;b&gt;Apache Kafka 4.0&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="430" y="20" width="160" height="40" as="geometry"/></mxCell>
-        <mxCell id="d4" value="&lt;b&gt;SettlementConsumer&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="640" y="20" width="170" height="40" as="geometry"/></mxCell>
-        <mxCell id="d5" value="&lt;b&gt;SettlementService / DB&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="860" y="20" width="180" height="40" as="geometry"/></mxCell>
-        <mxCell id="dl1" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="60" as="sourcePoint"/><mxPoint x="100" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dl2" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="300" y="60" as="sourcePoint"/><mxPoint x="300" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dl3" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="510" y="60" as="sourcePoint"/><mxPoint x="510" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dl4" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="725" y="60" as="sourcePoint"/><mxPoint x="725" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dl5" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="950" y="60" as="sourcePoint"/><mxPoint x="950" y="520" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm1" value="1. claimBatch(FOR UPDATE SKIP LOCKED + locked_until)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="100" as="sourcePoint"/><mxPoint x="300" y="100" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm2" value="2. send(topic=transactions.settlement, key=walletId, tid)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="155" as="sourcePoint"/><mxPoint x="510" y="155" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm3" value="3. markPublished(eventId) [or backoff retry on failure]" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="210" as="sourcePoint"/><mxPoint x="300" y="210" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm4" value="4. onSettlement(event)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="510" y="270" as="sourcePoint"/><mxPoint x="725" y="270" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm5" value="5. processSettlement() -&gt; COMPLETED (or Compensating Reversal / DLT)" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="725" y="335" as="sourcePoint"/><mxPoint x="950" y="335" as="targetPoint"/></mxGeometry></mxCell>
-        <mxCell id="dm6" value="6. Manual Kafka Ack (only after DB commit)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="725" y="405" as="sourcePoint"/><mxPoint x="510" y="405" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="l2" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="325" y="60" as="sourcePoint"/><mxPoint x="325" y="540" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="l3" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="590" y="60" as="sourcePoint"/><mxPoint x="590" y="540" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="l4" value="" style="endArrow=none;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="860" y="60" as="sourcePoint"/><mxPoint x="860" y="540" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m1" value="1. POST /api/v1/auth/register" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="95" y="95" as="sourcePoint"/><mxPoint x="325" y="95" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m2" value="2. ACID: save user(PROVISIONING) + outbox" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="325" y="130" as="sourcePoint"/><mxPoint x="325" y="160" as="targetPoint"/><Array as="points"><mxPoint x="395" y="130"/><mxPoint x="395" y="160"/></Array></mxGeometry></mxCell>
+        <mxCell id="m3" value="3. 201 Created (status=PROVISIONING, JWT)" style="endArrow=open;dashed=1;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="325" y="190" as="sourcePoint"/><mxPoint x="95" y="190" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m4" value="4. OutboxSweeper -&gt; UserRegisteredEvent" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="325" y="235" as="sourcePoint"/><mxPoint x="590" y="235" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m5" value="5. Consume UserRegisteredEvent" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="590" y="280" as="sourcePoint"/><mxPoint x="860" y="280" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m6" value="6. ACID: upsert user_directory + create ILS wallet (1000) + outbox" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="860" y="315" as="sourcePoint"/><mxPoint x="860" y="345" as="targetPoint"/><Array as="points"><mxPoint x="940" y="315"/><mxPoint x="940" y="345"/></Array></mxGeometry></mxCell>
+        <mxCell id="m7" value="7. OutboxSweeper -&gt; WalletProvisionedEvent" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="860" y="390" as="sourcePoint"/><mxPoint x="590" y="390" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m8" value="8. Consume WalletProvisionedEvent" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="590" y="435" as="sourcePoint"/><mxPoint x="325" y="435" as="targetPoint"/></mxGeometry></mxCell>
+        <mxCell id="m9" value="9. Idempotent UPDATE: PROVISIONING -&gt; ACTIVE" style="endArrow=block;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="325" y="475" as="sourcePoint"/><mxPoint x="325" y="505" as="targetPoint"/><Array as="points"><mxPoint x="395" y="475"/><mxPoint x="395" y="505"/></Array></mxGeometry></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

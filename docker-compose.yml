@@ -1,3 +1,7 @@
+# One PostgreSQL database (fintech) with one schema per service: "identity" (identity-service, :8081) and "wallet" (core-service, :8080).
+# Flyway creates each schema on first start (create-schemas: true); no extra init script is needed. Both services connect with
+# the same app/app user and talk to each other only through Kafka (identity.users.events, wallet.lifecycle.events).
+# After the Slice B split, recreate old local data with: docker compose down -v
 services:
   postgres:
     image: postgres:16-alpine

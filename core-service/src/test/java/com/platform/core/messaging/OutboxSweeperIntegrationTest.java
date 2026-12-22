@@ -56,7 +56,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
     }
 
     private String eventStatus(String transactionId) {
-        return jdbc.queryForObject("SELECT status FROM outbox_events WHERE transaction_id = ?::uuid", String.class, transactionId);
+        return jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, transactionId);
     }
 
     private double counter(String name, String... tags) {
@@ -70,7 +70,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
 
         String txId = depositWithTid(wallet, "tid-stored-1").getBody().path("transactionId").asText();
 
-        assertThat(jdbc.queryForObject("SELECT tid FROM outbox_events WHERE transaction_id = ?::uuid", String.class, txId))
+        assertThat(jdbc.queryForObject("SELECT tid FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, txId))
                 .isEqualTo("tid-stored-1");
     }
 
@@ -90,10 +90,10 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(record.value()).contains(txId);
         assertThat(TopicReader.header(record, "event-type")).isEqualTo("DEPOSIT_CREATED");
         assertThat(TopicReader.header(record, "event-id")).isEqualTo(jdbc.queryForObject(
-                "SELECT event_id::text FROM outbox_events WHERE transaction_id = ?::uuid", String.class, txId));
+                "SELECT event_id::text FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, txId));
         assertThat(TopicReader.header(record, "TID")).isEqualTo("tid-publish-1");
         assertThat(eventStatus(txId)).isEqualTo("PUBLISHED");
-        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
                 Boolean.class, txId)).isTrue();
     }
 
@@ -138,13 +138,13 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(balanceOf(source)).isEqualByComparingTo("75");
         assertThat(eventStatus(txId)).isEqualTo("PENDING");
-        assertThat(jdbc.queryForObject("SELECT retry_count FROM outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
                 Integer.class, txId)).isEqualTo(1);
         assertThat(counter("payments.outbox.published.total", "outcome", "FAILURE")).isEqualTo(failures + 1);
 
         // Recovery: Kafka is back and the backoff has expired.
         Mockito.doCallRealMethod().when(kafkaTemplate).send(any(ProducerRecord.class));
-        jdbc.update("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE transaction_id = ?::uuid", txId);
+        jdbc.update("UPDATE wallet.outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE transaction_id = ?::uuid", txId);
         sweeper.sweepOnce();
 
         assertThat(eventStatus(txId)).isEqualTo("PUBLISHED");
@@ -165,13 +165,13 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         double dead = counter("payments.outbox.dead.total");
 
         for (int attempt = 1; attempt <= 10; attempt++) {
-            jdbc.update("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' "
+            jdbc.update("UPDATE wallet.outbox_events SET locked_until = NOW() - INTERVAL '1 second' "
                     + "WHERE transaction_id = ?::uuid AND status = 'PENDING'", txId);
             assertThat(sweeper.sweepOnce()).as("attempt %d", attempt).isEqualTo(1);
         }
 
         assertThat(eventStatus(txId)).isEqualTo("DEAD");
-        assertThat(jdbc.queryForObject("SELECT retry_count FROM outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
                 Integer.class, txId)).isEqualTo(10);
         assertThat(counter("payments.outbox.dead.total")).isEqualTo(dead + 1);
         assertThat(sweeper.sweepOnce()).isZero();
@@ -187,7 +187,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
 
         sweeper.sweepOnce();
         assertThat(eventStatus(txId)).isEqualTo("PENDING");
-        jdbc.update("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE transaction_id = ?::uuid", txId);
+        jdbc.update("UPDATE wallet.outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE transaction_id = ?::uuid", txId);
         sweeper.sweepOnce();
 
         assertThat(eventStatus(txId)).isEqualTo("PUBLISHED");

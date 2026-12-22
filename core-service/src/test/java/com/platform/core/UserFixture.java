@@ -7,11 +7,8 @@ import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Inserts users and their wallets directly (no hashing, no HTTP), for tests that are not about registration. */
+/** Inserts user_directory rows and their wallets directly (no Kafka, no HTTP), for tests that are not about provisioning. */
 public final class UserFixture {
-
-    /** Not a real BCrypt hash: such users can never log in, which is exactly what fixture users should be. */
-    public static final String UNUSABLE_HASH = "$2a$04$fixtureFixtureFixtureFixtureFixtureFixtureFixtureFixtu";
 
     private UserFixture() {
     }
@@ -26,8 +23,9 @@ public final class UserFixture {
 
     public static UUID insertUser(JdbcTemplate jdbc, String phone, String fullName, String timeZone) {
         UUID userId = UUID.randomUUID();
-        jdbc.update("INSERT INTO users (user_id, phone_number, full_name, password_hash, time_zone) VALUES (?, ?, ?, ?, ?)",
-                userId, phone, fullName, UNUSABLE_HASH, timeZone);
+        jdbc.update("INSERT INTO wallet.user_directory (user_id, phone_number, full_name, time_zone, synced_at) "
+                + "VALUES (?, ?, ?, ?, NOW())",
+                userId, phone, fullName, timeZone);
         return userId;
     }
 
@@ -39,13 +37,13 @@ public final class UserFixture {
 
     public static UUID insertWalletFor(JdbcTemplate jdbc, UUID userId, String balance, String timeZone) {
         UUID walletId = UUID.randomUUID();
-        jdbc.update("INSERT INTO wallets (wallet_id, user_id, currency, wallet_type, balance, time_zone) "
+        jdbc.update("INSERT INTO wallet.wallets (wallet_id, user_id, currency, wallet_type, balance, time_zone) "
                 + "VALUES (?, ?, 'ILS', 'CUSTOMER', ?, ?)", walletId, userId, new BigDecimal(balance),
                 ZoneId.of(timeZone).getId());
         return walletId;
     }
 
     public static UUID ownerOf(JdbcTemplate jdbc, UUID walletId) {
-        return jdbc.queryForObject("SELECT user_id FROM wallets WHERE wallet_id = ?", UUID.class, walletId);
+        return jdbc.queryForObject("SELECT user_id FROM wallet.wallets WHERE wallet_id = ?", UUID.class, walletId);
     }
 }

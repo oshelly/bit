@@ -5,12 +5,12 @@ import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.RequestHash;
 import com.platform.core.domain.Transaction;
 import com.platform.core.domain.TransferCommand;
-import com.platform.core.domain.User;
+import com.platform.core.domain.UserDirectoryEntry;
 import com.platform.core.domain.Wallet;
 import com.platform.core.domain.exception.InvalidRequestException;
 import com.platform.core.domain.exception.ResourceNotFoundException;
 import com.platform.core.domain.port.TransactionStore;
-import com.platform.core.domain.port.UserStore;
+import com.platform.core.domain.port.UserDirectoryStore;
 import com.platform.core.domain.port.WalletStore;
 import com.platform.observability.LogContext;
 import org.slf4j.Logger;
@@ -32,14 +32,14 @@ public class TransferService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TransferService.class);
 
-    private final UserStore users;
+    private final UserDirectoryStore users;
     private final WalletStore wallets;
     private final TransactionStore transactions;
     private final TransferExecutor executor;
     private final TransactionTemplate transactionTemplate;
     private final DomainMetrics metrics;
 
-    public TransferService(UserStore users, WalletStore wallets, TransactionStore transactions,
+    public TransferService(UserDirectoryStore users, WalletStore wallets, TransactionStore transactions,
                            TransferExecutor executor, TransactionTemplate transactionTemplate, DomainMetrics metrics) {
         this.users = users;
         this.wallets = wallets;
@@ -96,7 +96,7 @@ public class TransferService {
         try (LogContext.Scope ignored = LogContext.withTag("step", "RESOLVE_RECIPIENT")) {
             Wallet sender = wallets.findByUserId(callerUserId)
                     .orElseThrow(() -> ResourceNotFoundException.walletOfUser(callerUserId));
-            User recipient = users.findByPhone(recipientPhone)
+            UserDirectoryEntry recipient = users.findByPhone(recipientPhone)
                     .orElseThrow(() -> ResourceNotFoundException.userByPhone(recipientPhone));
             Wallet recipientWallet = wallets.findByUserId(recipient.userId())
                     .orElseThrow(() -> ResourceNotFoundException.walletOfUser(recipient.userId()));

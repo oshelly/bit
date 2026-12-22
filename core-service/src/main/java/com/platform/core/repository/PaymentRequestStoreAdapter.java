@@ -41,7 +41,7 @@ public class PaymentRequestStoreAdapter implements PaymentRequestStore {
     @Override
     public boolean insertIfAbsent(PaymentRequest r) {
         return jdbc.update(
-                "INSERT INTO payment_requests (request_id, requester_id, payer_id, amount, currency, note, status, "
+                "INSERT INTO wallet.payment_requests (request_id, requester_id, payer_id, amount, currency, note, status, "
                         + "idempotency_key, request_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                         + "ON CONFLICT (requester_id, idempotency_key) DO NOTHING",
                 r.requestId(), r.requesterId(), r.payerId(), r.amount().amount(), r.amount().currency(), r.note(),
@@ -50,25 +50,25 @@ public class PaymentRequestStoreAdapter implements PaymentRequestStore {
 
     @Override
     public Optional<PaymentRequest> findByIdempotencyKey(UUID requesterId, String idempotencyKey) {
-        return jdbc.query("SELECT * FROM payment_requests WHERE requester_id = ? AND idempotency_key = ?",
+        return jdbc.query("SELECT * FROM wallet.payment_requests WHERE requester_id = ? AND idempotency_key = ?",
                 MAPPER, requesterId, idempotencyKey).stream().findFirst();
     }
 
     @Override
     public Optional<PaymentRequest> findByIdForUpdate(UUID requestId) {
-        return jdbc.query("SELECT * FROM payment_requests WHERE request_id = ? FOR UPDATE", MAPPER, requestId)
+        return jdbc.query("SELECT * FROM wallet.payment_requests WHERE request_id = ? FOR UPDATE", MAPPER, requestId)
                 .stream().findFirst();
     }
 
     @Override
     public boolean markAccepted(UUID requestId, UUID transactionId) {
-        return jdbc.update("UPDATE payment_requests SET status = 'ACCEPTED', transaction_id = ?, resolved_at = NOW(), "
+        return jdbc.update("UPDATE wallet.payment_requests SET status = 'ACCEPTED', transaction_id = ?, resolved_at = NOW(), "
                 + "version = version + 1 WHERE request_id = ? AND status = 'PENDING'", transactionId, requestId) == 1;
     }
 
     @Override
     public boolean markRejected(UUID requestId) {
-        return jdbc.update("UPDATE payment_requests SET status = 'REJECTED', resolved_at = NOW(), "
+        return jdbc.update("UPDATE wallet.payment_requests SET status = 'REJECTED', resolved_at = NOW(), "
                 + "version = version + 1 WHERE request_id = ? AND status = 'PENDING'", requestId) == 1;
     }
 
@@ -89,12 +89,12 @@ public class PaymentRequestStoreAdapter implements PaymentRequestStore {
             where.append(" AND status = ?");
             args.add(status.name());
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM payment_requests WHERE " + where, Long.class,
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM wallet.payment_requests WHERE " + where, Long.class,
                 args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(size);
         pageArgs.add((long) page * size);
-        List<PaymentRequest> items = jdbc.query("SELECT * FROM payment_requests WHERE " + where
+        List<PaymentRequest> items = jdbc.query("SELECT * FROM wallet.payment_requests WHERE " + where
                 + " ORDER BY created_at DESC, request_id DESC LIMIT ? OFFSET ?", MAPPER, pageArgs.toArray());
         return new PageResult<>(items, page, size, total == null ? 0 : total);
     }

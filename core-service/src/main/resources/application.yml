@@ -14,6 +14,12 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    # Database-per-service on a shared server: this service owns the "wallet" schema only (identity-service owns "identity").
+    # Runtime SQL is schema-qualified (wallet.<table>), so nothing depends on the connection search_path.
+    schemas: wallet
+    default-schema: wallet
+    create-schemas: true
+    table: flyway_schema_history
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -45,15 +51,14 @@ logging:
 
 app:
   security:
-    # BCrypt cost factor; production keeps 12.
-    bcrypt-strength: ${BCRYPT_STRENGTH:12}
     jwt:
-      # DEV-ONLY default (>= 256 bits) so the app starts locally. Production MUST inject JWT_SECRET from a secret manager.
+      # Tokens are issued by identity-service; this service only validates them (resource server). The secret and issuer
+      # must equal identity-service's. DEV-ONLY default (>= 256 bits). Production MUST inject JWT_SECRET from a secret manager.
       secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-0123456789abcdef}
       ttl: ${JWT_TTL:1h}
       issuer: ${JWT_ISSUER:bit-p2p-app}
   wallet:
-    # Credited from SYSTEM_FUNDING through the double-entry ledger when a user registers.
+    # Credited from SYSTEM_FUNDING through the double-entry ledger when a wallet is provisioned for a new user.
     initial-balance: ${WALLET_INITIAL_BALANCE:1000.0000}
 
 springdoc:
@@ -78,8 +83,15 @@ management:
 
 platform:
   outbox:
+    lifecycle-topic: wallet.lifecycle.events
     sweeper:
       enabled: true
   settlement:
     consumer:
       enabled: true
+  provisioning:
+    consumer:
+      enabled: true
+  identity:
+    topics:
+      users-events: identity.users.events

@@ -19,9 +19,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.UUID;
 
-/** Mirrors table {@code wallets} (V2__wallets.sql). Rows are inserted natively; JPA is used to lock and update. */
+/** Mirrors table {@code wallet.wallets} (V2__wallets.sql). Rows are inserted natively; JPA is used to lock and update. */
 @Entity
-@Table(name = "wallets")
+@Table(name = "wallets", schema = "wallet")
 public class WalletEntity {
 
     @Id

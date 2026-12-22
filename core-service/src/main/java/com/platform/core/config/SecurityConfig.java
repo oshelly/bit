@@ -2,15 +2,10 @@ package com.platform.core.config;
 
 import com.platform.core.api.security.ProblemAccessDeniedHandler;
 import com.platform.core.api.security.ProblemAuthenticationEntryPoint;
-import com.platform.core.domain.port.PasswordHasher;
-import com.platform.core.domain.port.TokenIssuer;
-import com.platform.core.security.BcryptPasswordHasher;
 import com.platform.core.security.JwtKeys;
 import com.platform.core.security.JwtProperties;
-import com.platform.core.security.JwtTokenIssuer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,10 +15,10 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
-import java.time.Clock;
 
 /**
- * Stateless JWT (HS256) security. Public: auth endpoints, API docs, health and Prometheus. Every other
+ * Stateless JWT (HS256) resource server: tokens are issued by identity-service and only validated here with the shared
+ * secret and issuer. Public: API docs, health and Prometheus. Every other
  * {@code /api/v1/**} path needs a valid bearer token; anything not listed is denied. Rejections are rendered as
  * RFC-7807 problems by the handlers in {@code api}.
  */
@@ -45,7 +40,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/api/v1/auth/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**",
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**",
                                 "/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error")
                         .permitAll()
                         .requestMatchers("/api/v1/**").authenticated()
@@ -66,16 +61,5 @@ public class SecurityConfig {
             LOGGER.warn("JWT signing secret is the development default. Inject JWT_SECRET from a secret manager in production.");
         }
         return JwtKeys.decoder(properties);
-    }
-
-    @Bean
-    TokenIssuer tokenIssuer(JwtProperties properties, Clock clock) {
-        return new JwtTokenIssuer(properties, clock);
-    }
-
-    @Bean
-    PasswordHasher passwordHasher(
-            @Value("${app.security.bcrypt-strength:" + BcryptPasswordHasher.DEFAULT_STRENGTH + "}") int strength) {
-        return new BcryptPasswordHasher(strength);
     }
 }

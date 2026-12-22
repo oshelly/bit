@@ -1,6 +1,7 @@
 package com.platform.core.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.platform.core.UserFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,15 +12,14 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class WalletMeApiIntegrationTest extends AbstractAuthIntegrationTest {
+class WalletMeApiIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void meReturnsTheOwnWalletWithItsCurrentBalanceOnly() {
-        JsonNode user = registeredUser();
-        UUID wallet = UUID.fromString(user.path("walletId").asText());
+        UUID wallet = createWalletId(uniqueCustomer());
         deposit(wallet, "12.3400", UUID.randomUUID().toString());
 
-        ResponseEntity<JsonNode> response = getAs(user.path("token").asText(), "/api/v1/wallets/me");
+        ResponseEntity<JsonNode> response = getAs(tokenOfWallet(wallet), "/api/v1/wallets/me");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         List<String> names = new ArrayList<>();
@@ -32,13 +32,13 @@ class WalletMeApiIntegrationTest extends AbstractAuthIntegrationTest {
 
     @Test
     void eachUserSeesOnlyTheirOwnWallet() {
-        JsonNode first = registeredUser();
-        JsonNode second = registeredUser();
+        UUID first = createWalletId(uniqueCustomer());
+        UUID second = createWalletId(uniqueCustomer());
 
-        assertThat(getAs(first.path("token").asText(), "/api/v1/wallets/me").getBody().path("walletId").asText())
-                .isEqualTo(first.path("walletId").asText());
-        assertThat(getAs(second.path("token").asText(), "/api/v1/wallets/me").getBody().path("walletId").asText())
-                .isEqualTo(second.path("walletId").asText());
+        assertThat(getAs(tokenOfWallet(first), "/api/v1/wallets/me").getBody().path("walletId").asText())
+                .isEqualTo(first.toString());
+        assertThat(getAs(tokenOfWallet(second), "/api/v1/wallets/me").getBody().path("walletId").asText())
+                .isEqualTo(second.toString());
     }
 
     @Test
@@ -47,25 +47,25 @@ class WalletMeApiIntegrationTest extends AbstractAuthIntegrationTest {
     }
 
     @Test
-    void aUserWithoutAWalletIs404NamingTheUser() {
-        UUID orphan = com.platform.core.UserFixture.insertUser(jdbc);
+    void aUserWhoseWalletIsNotProvisionedYetIs404NamingTheUser() {
+        // Registered on identity-service (valid token) and present in the directory, but the saga has not created the wallet.
+        UUID pending = UserFixture.insertUser(jdbc);
 
-        ResponseEntity<JsonNode> response = getAs(tokenFor(orphan), "/api/v1/wallets/me");
+        ResponseEntity<JsonNode> response = getAs(tokenFor(pending), "/api/v1/wallets/me");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(response.getBody().path("detail").asText()).isEqualTo("Wallet of user " + orphan + " was not found.");
+        assertThat(response.getBody().path("detail").asText()).isEqualTo("Wallet of user " + pending + " was not found.");
     }
 
     @Test
     void thePublicWalletCreationDepositAndLookupByIdEndpointsAreGone() {
-        JsonNode user = registeredUser();
-        String token = user.path("token").asText();
-        String wallet = user.path("walletId").asText();
+        UUID wallet = createWalletId(uniqueCustomer());
+        String token = tokenOfWallet(wallet);
 
         assertThat(postAs(token, "/api/v1/wallets", "{\"customerId\":\"x\"}", null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(postAs(token, "/api/v1/wallets/" + wallet + "/deposits", "{\"amount\":10}", UUID.randomUUID().toString())
                 .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(getAs(token, "/api/v1/wallets/" + wallet).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(balanceOf(UUID.fromString(wallet))).isEqualByComparingTo("0");
+        assertThat(balanceOf(wallet)).isEqualByComparingTo("0");
     }
 }

@@ -6,12 +6,12 @@
         <mxCell id="1" parent="0"/>
         <mxCell id="client" value="HTTP Client (Bearer JWT)" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="200" height="50" as="geometry"/></mxCell>
         <mxCell id="sec" value="Security filter chain + CorrelationFilter (TID/SID)" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;" vertex="1" parent="1"><mxGeometry x="40" y="130" width="300" height="50" as="geometry"/></mxCell>
-        <mxCell id="api" value="api.controller: Auth, User, Wallet, Transfer, Transaction (history), PaymentRequest&#xa;api.advice: GlobalExceptionHandler" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;" vertex="1" parent="1"><mxGeometry x="40" y="220" width="420" height="70" as="geometry"/></mxCell>
-        <mxCell id="svc" value="service: Registration, Auth, Transfer, PaymentRequest, TransactionHistory, TransactionQuery, Deposit, Settlement, Outbox&#xa;TransferExecutor (shared money movement)" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;" vertex="1" parent="1"><mxGeometry x="40" y="330" width="420" height="80" as="geometry"/></mxCell>
+        <mxCell id="api" value="core-service api.controller: Wallet, Transfer, Transaction (history), PaymentRequest (Auth and User moved to identity-service)&#xa;api.advice: GlobalExceptionHandler" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;" vertex="1" parent="1"><mxGeometry x="40" y="220" width="420" height="70" as="geometry"/></mxCell>
+        <mxCell id="svc" value="service: WalletProvisioning, Transfer, PaymentRequest, TransactionHistory, TransactionQuery, Deposit, Settlement, Outbox&#xa;TransferExecutor (shared money movement)" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;" vertex="1" parent="1"><mxGeometry x="40" y="330" width="420" height="80" as="geometry"/></mxCell>
         <mxCell id="dom" value="domain (pure Java): Money, Wallet, Transaction, PaymentRequest, ledger posting, ports, exceptions" style="rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;" vertex="1" parent="1"><mxGeometry x="40" y="450" width="420" height="70" as="geometry"/></mxCell>
         <mxCell id="repo" value="repository: JDBC/JPA adapters implementing the ports" style="rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;" vertex="1" parent="1"><mxGeometry x="40" y="560" width="420" height="50" as="geometry"/></mxCell>
-        <mxCell id="pg" value="PostgreSQL 16&#xa;users, wallets, transactions, ledger_entries, outbox_events, payment_requests" style="shape=cylinder3;whiteSpace=wrap;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="60" y="650" width="380" height="110" as="geometry"/></mxCell>
-        <mxCell id="msg" value="messaging: OutboxSweeper ---> Kafka transactions.settlement ---> SettlementConsumer (DLT on blocked reversal)" style="rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;" vertex="1" parent="1"><mxGeometry x="560" y="330" width="420" height="80" as="geometry"/></mxCell>
+        <mxCell id="pg" value="PostgreSQL 16 (database-per-service: schema wallet owned by core-service)&#xa;user_directory, wallets, transactions, ledger_entries, outbox_events, payment_requests" style="shape=cylinder3;whiteSpace=wrap;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="60" y="650" width="380" height="110" as="geometry"/></mxCell>
+        <mxCell id="msg" value="messaging: OutboxSweeper ---> Kafka (transactions.settlement, wallet.lifecycle.events); SettlementConsumer (DLT on blocked reversal); UserEventsConsumer (identity.users.events)" style="rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;" vertex="1" parent="1"><mxGeometry x="560" y="330" width="420" height="80" as="geometry"/></mxCell>
         <mxCell id="kafka" value="Kafka 4.0" style="shape=cylinder3;whiteSpace=wrap;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="680" y="470" width="180" height="90" as="geometry"/></mxCell>
         <mxCell id="e1" style="endArrow=classic;" edge="1" parent="1" source="client" target="sec"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e2" style="endArrow=classic;" edge="1" parent="1" source="sec" target="api"><mxGeometry relative="1" as="geometry"/></mxCell>
@@ -29,7 +29,7 @@
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="users" value="users&#xa;PK user_id&#xa;UQ phone_number (E.164)&#xa;full_name, password_hash, time_zone, created_at" style="rounded=0;whiteSpace=wrap;fillColor=#dae8fc;align=left;" vertex="1" parent="1"><mxGeometry x="40" y="60" width="260" height="100" as="geometry"/></mxCell>
+        <mxCell id="users" value="wallet.user_directory (read model, synced from identity)&#xa;PK user_id&#xa;UQ phone_number (E.164)&#xa;full_name, time_zone, synced_at" style="rounded=0;whiteSpace=wrap;fillColor=#dae8fc;align=left;" vertex="1" parent="1"><mxGeometry x="40" y="60" width="260" height="100" as="geometry"/></mxCell>
         <mxCell id="wallets" value="wallets&#xa;PK wallet_id&#xa;UQ user_id (NULL for SYSTEM_FUNDING)&#xa;currency, wallet_type, time_zone&#xa;balance (CHECK >= 0 for CUSTOMER), version" style="rounded=0;whiteSpace=wrap;fillColor=#d5e8d4;align=left;" vertex="1" parent="1"><mxGeometry x="400" y="60" width="300" height="110" as="geometry"/></mxCell>
         <mxCell id="tx" value="transactions&#xa;PK transaction_id&#xa;FK initiator/source/target_wallet_id&#xa;UQ (initiator_wallet_id, idempotency_key)&#xa;type, status, amount, currency, request_hash&#xa;FK reverses_transaction_id (UQ)&#xa;IDX (source|target_wallet_id, created_at DESC)" style="rounded=0;whiteSpace=wrap;fillColor=#fff2cc;align=left;" vertex="1" parent="1"><mxGeometry x="400" y="260" width="340" height="140" as="geometry"/></mxCell>
         <mxCell id="ledger" value="ledger_entries (append-only)&#xa;PK entry_id&#xa;FK transaction_id, FK wallet_id&#xa;UQ (transaction_id, entry_type)&#xa;signed amount, balance_after&#xa;deferred trigger SUM(amount)=0" style="rounded=0;whiteSpace=wrap;fillColor=#e1d5e7;align=left;" vertex="1" parent="1"><mxGeometry x="820" y="260" width="300" height="120" as="geometry"/></mxCell>
@@ -63,6 +63,30 @@
         <mxCell id="f4" style="endArrow=classic;" edge="1" parent="1" source="a2" target="a3"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f5" style="endArrow=classic;" edge="1" parent="1" source="r1" target="r2"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f6" value="insufficient funds: rollback, stays PENDING" style="endArrow=classic;dashed=1;" edge="1" parent="1" source="a2" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="microservices" name="Microservices (DB per service)">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="client" value="HTTP Client (Bearer JWT, HS256, shared JWT_SECRET / JWT_ISSUER)" style="rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;" vertex="1" parent="1"><mxGeometry x="380" y="30" width="400" height="50" as="geometry"/></mxCell>
+        <mxCell id="idsvc" value="identity-service :8081&#xa;register, login, /users/me, /users/search&#xa;RegistrationService, UserProvisioningService&#xa;IdentityOutboxSweeper, WalletLifecycleConsumer" style="rounded=1;whiteSpace=wrap;fillColor=#dae8fc;" vertex="1" parent="1"><mxGeometry x="40" y="160" width="360" height="110" as="geometry"/></mxCell>
+        <mxCell id="coresvc" value="core-service :8080&#xa;wallets/me, transfers, payment requests, history&#xa;UserEventsConsumer, WalletProvisioningService&#xa;OutboxSweeper, SettlementConsumer (JWT validation only)" style="rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;" vertex="1" parent="1"><mxGeometry x="760" y="160" width="360" height="110" as="geometry"/></mxCell>
+        <mxCell id="kusers" value="Kafka identity.users.events&#xa;UserRegisteredEvent (key = userId)" style="shape=parallelogram;whiteSpace=wrap;fillColor=#fff2cc;" vertex="1" parent="1"><mxGeometry x="420" y="150" width="320" height="50" as="geometry"/></mxCell>
+        <mxCell id="kwallet" value="Kafka wallet.lifecycle.events&#xa;WalletProvisionedEvent {userId, walletId, provisionedAt}" style="shape=parallelogram;whiteSpace=wrap;fillColor=#fff2cc;" vertex="1" parent="1"><mxGeometry x="420" y="240" width="320" height="50" as="geometry"/></mxCell>
+        <mxCell id="idschema" value="PostgreSQL schema identity&#xa;users (status PROVISIONING / ACTIVE), outbox_events&#xa;Flyway: schemas=identity" style="shape=cylinder3;whiteSpace=wrap;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="60" y="380" width="320" height="120" as="geometry"/></mxCell>
+        <mxCell id="walletschema" value="PostgreSQL schema wallet&#xa;user_directory (read projection), wallets, transactions,&#xa;ledger_entries, outbox_events, payment_requests&#xa;Flyway: schemas=wallet. No FK or join into identity" style="shape=cylinder3;whiteSpace=wrap;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="780" y="380" width="340" height="120" as="geometry"/></mxCell>
+        <mxCell id="saga" value="Saga: register ---> users(PROVISIONING) + outbox ---> identity.users.events ---> user_directory upsert + CUSTOMER ILS wallet + 1000.0000 credit + outbox (one ACID tx) ---> wallet.lifecycle.events ---> users(ACTIVE)" style="rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;" vertex="1" parent="1"><mxGeometry x="200" y="560" width="760" height="70" as="geometry"/></mxCell>
+        <mxCell id="e1" style="endArrow=block;" edge="1" parent="1" source="client" target="idsvc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="endArrow=block;" edge="1" parent="1" source="client" target="coresvc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" style="endArrow=block;" edge="1" parent="1" source="idsvc" target="kusers"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" style="endArrow=block;" edge="1" parent="1" source="kusers" target="coresvc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" style="endArrow=block;" edge="1" parent="1" source="coresvc" target="kwallet"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" style="endArrow=block;" edge="1" parent="1" source="kwallet" target="idsvc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" style="endArrow=block;" edge="1" parent="1" source="idsvc" target="idschema"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" style="endArrow=block;" edge="1" parent="1" source="coresvc" target="walletschema"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

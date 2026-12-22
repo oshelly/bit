@@ -73,9 +73,9 @@ class PaymentRequestApiIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(again.getBody().path("transactionId").asText()).isEqualTo(txId);
         assertThat(balanceOf(payer)).isEqualByComparingTo("60");
         assertThat(balanceOf(requester)).isEqualByComparingTo("40");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE transaction_id = ?::uuid", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE transaction_id = ?::uuid", Integer.class,
                 txId)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE transaction_id = ?::uuid", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE transaction_id = ?::uuid", Integer.class,
                 txId)).isEqualTo(1);
     }
 
@@ -117,7 +117,7 @@ class PaymentRequestApiIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(results).allMatch(r -> r.getStatusCode() == HttpStatus.OK);
         assertThat(balanceOf(payer)).isEqualByComparingTo("70");
         assertThat(balanceOf(requester)).isEqualByComparingTo("30");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE idempotency_key = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.transactions WHERE idempotency_key = ?", Integer.class,
                 "payment-request:" + id)).isEqualTo(1);
     }
 
@@ -128,7 +128,7 @@ class PaymentRequestApiIntegrationTest extends AbstractTransferIntegrationTest {
         String id = request(requester, payer, "50", UUID.randomUUID().toString()).getBody().path("requestId").asText();
 
         assertThat(accept(payer, id, "a-1").getStatusCode().value()).isEqualTo(422);
-        assertThat(jdbc.queryForObject("SELECT status FROM payment_requests WHERE request_id = ?::uuid", String.class, id))
+        assertThat(jdbc.queryForObject("SELECT status FROM wallet.payment_requests WHERE request_id = ?::uuid", String.class, id))
                 .isEqualTo("PENDING");
     }
 

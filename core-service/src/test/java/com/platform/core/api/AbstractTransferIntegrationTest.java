@@ -27,7 +27,7 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
 
     /** Phone number of the wallet owner, or a well-formed unregistered number when the wallet has no owner. */
     protected String phoneOfWallet(UUID walletId) {
-        List<String> phones = jdbc.queryForList("SELECT u.phone_number FROM users u JOIN wallets w ON w.user_id = u.user_id "
+        List<String> phones = jdbc.queryForList("SELECT u.phone_number FROM wallet.user_directory u JOIN wallet.wallets w ON w.user_id = u.user_id "
                 + "WHERE w.wallet_id = ?", String.class, walletId);
         return phones.isEmpty() ? "+972590000000" : phones.get(0);
     }
@@ -49,7 +49,7 @@ public abstract class AbstractTransferIntegrationTest extends AbstractApiIntegra
     }
 
     protected int transactionCountInitiatedBy(UUID wallet) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE initiator_wallet_id = ?", Integer.class, wallet);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM wallet.transactions WHERE initiator_wallet_id = ?", Integer.class, wallet);
     }
 
     protected interface Call {

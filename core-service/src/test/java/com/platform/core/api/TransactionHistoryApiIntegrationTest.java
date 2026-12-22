@@ -59,7 +59,7 @@ class TransactionHistoryApiIntegrationTest extends AbstractTransferIntegrationTe
     }
 
     private java.time.Instant createdAtOf(String transactionId) {
-        return jdbc.queryForObject("SELECT created_at FROM transactions WHERE transaction_id = ?::uuid",
+        return jdbc.queryForObject("SELECT created_at FROM wallet.transactions WHERE transaction_id = ?::uuid",
                 java.sql.Timestamp.class, transactionId).toInstant();
     }
 

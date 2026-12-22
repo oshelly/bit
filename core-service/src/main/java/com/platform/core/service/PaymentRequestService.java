@@ -8,7 +8,7 @@ import com.platform.core.domain.PaymentRequestStatus;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.RequestHash;
 import com.platform.core.domain.TransferCommand;
-import com.platform.core.domain.User;
+import com.platform.core.domain.UserDirectoryEntry;
 import com.platform.core.domain.Wallet;
 import com.platform.core.domain.exception.BusinessRuleException;
 import com.platform.core.domain.exception.ConflictException;
@@ -17,7 +17,7 @@ import com.platform.core.domain.exception.ForbiddenException;
 import com.platform.core.domain.exception.InvalidRequestException;
 import com.platform.core.domain.exception.ResourceNotFoundException;
 import com.platform.core.domain.port.PaymentRequestStore;
-import com.platform.core.domain.port.UserStore;
+import com.platform.core.domain.port.UserDirectoryStore;
 import com.platform.core.domain.port.WalletStore;
 import com.platform.core.domain.Transaction;
 import com.platform.observability.LogContext;
@@ -41,14 +41,14 @@ public class PaymentRequestService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PaymentRequestService.class);
     private static final int MAX_NOTE_LENGTH = 255;
 
-    private final UserStore users;
+    private final UserDirectoryStore users;
     private final WalletStore wallets;
     private final PaymentRequestStore requests;
     private final TransferExecutor executor;
     private final TransactionTemplate transactionTemplate;
     private final DomainMetrics metrics;
 
-    public PaymentRequestService(UserStore users, WalletStore wallets, PaymentRequestStore requests,
+    public PaymentRequestService(UserDirectoryStore users, WalletStore wallets, PaymentRequestStore requests,
                                  TransferExecutor executor, TransactionTemplate transactionTemplate,
                                  DomainMetrics metrics) {
         this.users = users;
@@ -72,7 +72,11 @@ public class PaymentRequestService {
             PhoneNumber payerPhone = PhoneNumber.of(payerPhoneNumber, "payerPhoneNumber");
             String cleanNote = cleanNote(note);
 
-            User payer = users.findByPhone(payerPhone).orElseThrow(() -> ResourceNotFoundException.userByPhone(payerPhone));
+            // The requester must already own a provisioned wallet (saga finished): 404 RESOURCE_NOT_FOUND until then.
+            wallets.findByUserId(requesterId).orElseThrow(() -> ResourceNotFoundException.walletOfUser(requesterId));
+
+            UserDirectoryEntry payer = users.findByPhone(payerPhone)
+                    .orElseThrow(() -> ResourceNotFoundException.userByPhone(payerPhone));
             if (payer.userId().equals(requesterId)) {
                 throw new BusinessRuleException(ErrorCode.SELF_TRANSFER_NOT_ALLOWED);
             }

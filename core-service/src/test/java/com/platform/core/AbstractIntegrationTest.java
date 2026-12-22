@@ -12,14 +12,12 @@ import org.testcontainers.utility.DockerImageName;
  * Spring context never points at a container that a previous test class has already stopped.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(properties = {"platform.outbox.sweeper.enabled=false", "platform.settlement.consumer.enabled=false",
+@TestPropertySource(properties = {"platform.outbox.sweeper.enabled=false", "platform.settlement.consumer.enabled=false", "platform.provisioning.consumer.enabled=false",
         // Keep the build output readable: SQL and bind tracing is a local-development aid.
         "logging.level.org.hibernate.SQL=INFO", "logging.level.org.hibernate.orm.jdbc.bind=INFO",
         "logging.level.org.springframework.jdbc.core.JdbcTemplate=INFO",
         "logging.level.org.springframework.jdbc.core.StatementCreatorUtils=INFO",
-        // Tests hash with the BCrypt minimum cost; SecurityDefaultsTest and BcryptPasswordHasherTest pin the production value 12.
-        "app.security.bcrypt-strength=4",
-        // Legacy financial tests assume wallets start empty; registration tests override this to 1000.0000.
+        // Legacy financial tests assume wallets start empty; provisioning tests override this to 1000.0000.
         "app.wallet.initial-balance=0.0000"})
 public abstract class AbstractIntegrationTest {
 

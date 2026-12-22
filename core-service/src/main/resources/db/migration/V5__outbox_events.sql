@@ -1,8 +1,10 @@
--- Outbox events: transactional outbox with lease-based claiming (locked_until) and retry accounting.
+-- Outbox events: transactional outbox with lease-based claiming (locked_until) and retry accounting. Events are appended
+-- in the same ACID transaction as the state change they announce; the sweeper routes them to Kafka by event_type.
 CREATE TABLE outbox_events (
     event_id       UUID         NOT NULL,
     aggregate_id   UUID         NOT NULL,
-    transaction_id UUID         NOT NULL,
+    -- NULL for events outside the ledger, e.g. WALLET_PROVISIONED (the saga confirmation published to wallet.lifecycle.events).
+    transaction_id UUID,
     event_type     VARCHAR(40)  NOT NULL,
     payload        JSONB        NOT NULL,
     tid            VARCHAR(64),

@@ -20,7 +20,7 @@ public class LedgerStoreAdapter implements LedgerStore {
     @Override
     public void append(UUID transactionId, LedgerEntryDraft entry, Money balanceAfter) {
         jdbc.update(
-                "INSERT INTO ledger_entries (transaction_id, wallet_id, entry_type, amount, balance_after) "
+                "INSERT INTO wallet.ledger_entries (transaction_id, wallet_id, entry_type, amount, balance_after) "
                         + "VALUES (?, ?, ?, ?, ?)",
                 transactionId, entry.walletId(), entry.entryType().name(), entry.amount().amount(),
                 balanceAfter.amount());

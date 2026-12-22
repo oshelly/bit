@@ -71,7 +71,7 @@ public class TransferController {
             @ApiResponse(responseCode = "200", description = "Replay: the same `Idempotency-Key` and payload were already processed; the stored transfer is returned and no money moved."),
             @ApiResponse(responseCode = "400", description = "Invalid input: missing `Idempotency-Key` (`IDEMPOTENCY_KEY_REQUIRED`), key longer than 64 characters, "
                     + "bad phone number, amount <= 0 or with more than 4 decimals, unsupported currency. The `errors` map names the field."),
-            @ApiResponse(responseCode = "404", description = "`RESOURCE_NOT_FOUND`: no user is registered with the recipient phone number (the detail names it)."),
+            @ApiResponse(responseCode = "404", description = "`RESOURCE_NOT_FOUND`: you have no wallet yet (provisioning not finished), or no user is registered with the recipient phone number (the detail names it)."),
             @ApiResponse(responseCode = "409", description = "`IDEMPOTENCY_KEY_REUSED`: this key was used before with a different recipient, amount or currency."),
             @ApiResponse(responseCode = "422", description = "Business rule violated: `INSUFFICIENT_FUNDS` (balance too low) or `SELF_TRANSFER_NOT_ALLOWED` (recipient is you).")})
     @PostMapping

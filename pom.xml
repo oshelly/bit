@@ -19,6 +19,7 @@
     <modules>
         <module>logs-observability</module>
         <module>core-service</module>
+        <module>identity-service</module>
     </modules>
 
     <properties>

@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.core.AbstractIntegrationTest;
 import com.platform.core.UserFixture;
 import com.platform.core.domain.Money;
-import com.platform.core.domain.port.TokenIssuer;
+import com.platform.core.TestJwtIssuer;
+import com.platform.core.security.JwtProperties;
 import com.platform.core.service.DepositResult;
 import com.platform.core.service.DepositService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,7 +38,10 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
     protected ObjectMapper objectMapper;
 
     @Autowired
-    protected TokenIssuer tokenIssuer;
+    protected JwtProperties jwtProperties;
+
+    @Autowired
+    protected java.time.Clock clock;
 
     /** Kept for call-site compatibility: wallets are now owned by users, so the value only labels the test. */
     protected static String uniqueCustomer() {
@@ -89,12 +93,12 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
     }
 
     protected String tokenFor(UUID userId) {
-        return tokenIssuer.issue(userId).token();
+        return new TestJwtIssuer(jwtProperties, clock).issue(userId);
     }
 
     /** Token of the user owning the wallet; a valid token of an unknown user when the wallet does not exist. */
     protected String tokenOfWallet(UUID walletId) {
-        List<UUID> owners = jdbc.queryForList("SELECT user_id FROM wallets WHERE wallet_id = ?", UUID.class, walletId);
+        List<UUID> owners = jdbc.queryForList("SELECT user_id FROM wallet.wallets WHERE wallet_id = ?", UUID.class, walletId);
         return tokenFor(owners.isEmpty() || owners.get(0) == null ? UUID.randomUUID() : owners.get(0));
     }
 
@@ -114,7 +118,7 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
         String token;
         try {
             List<UUID> targets = jdbc.queryForList(
-                    "SELECT target_wallet_id FROM transactions WHERE transaction_id = ?", UUID.class, UUID.fromString(id));
+                    "SELECT target_wallet_id FROM wallet.transactions WHERE transaction_id = ?", UUID.class, UUID.fromString(id));
             token = targets.isEmpty() ? tokenFor(UUID.randomUUID()) : tokenOfWallet(targets.get(0));
         } catch (IllegalArgumentException malformed) {
             token = tokenFor(UUID.randomUUID());
@@ -131,11 +135,11 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
     }
 
     protected BigDecimal balanceOf(UUID walletId) {
-        return jdbc.queryForObject("SELECT balance FROM wallets WHERE wallet_id = ?", BigDecimal.class, walletId);
+        return jdbc.queryForObject("SELECT balance FROM wallet.wallets WHERE wallet_id = ?", BigDecimal.class, walletId);
     }
 
     protected BigDecimal ledgerSumOf(UUID walletId) {
         return jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE wallet_id = ?", BigDecimal.class, walletId);
+                "SELECT COALESCE(SUM(amount), 0) FROM wallet.ledger_entries WHERE wallet_id = ?", BigDecimal.class, walletId);
     }
 }

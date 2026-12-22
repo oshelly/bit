@@ -48,7 +48,7 @@ class TransactionApiIntegrationTest extends AbstractTransferIntegrationTest {
     void reflectsAStatusChangeMadeBySettlement() {
         UUID wallet = createWalletId(uniqueCustomer());
         String txId = deposit(wallet, "12", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
-        jdbc.update("UPDATE transactions SET status = 'COMPLETED' WHERE transaction_id = ?::uuid", txId);
+        jdbc.update("UPDATE wallet.transactions SET status = 'COMPLETED' WHERE transaction_id = ?::uuid", txId);
 
         JsonNode body = getTransaction(txId).getBody();
 

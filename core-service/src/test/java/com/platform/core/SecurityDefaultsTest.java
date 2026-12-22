@@ -10,18 +10,13 @@ import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Pins the shipped defaults of application.yml: production strength, a 256-bit dev secret, the 1000 ILS bonus. */
+/** Pins the shipped defaults of application.yml: a 256-bit dev secret (shared with identity-service), the 1000 ILS bonus. */
 class SecurityDefaultsTest {
 
     private static String raw(String property) throws IOException {
         PropertySource<?> yaml = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml")).get(0);
         return String.valueOf(yaml.getProperty(property));
-    }
-
-    @Test
-    void bcryptStrengthDefaultsToTwelveAndIsOverridable() throws IOException {
-        assertThat(raw("app.security.bcrypt-strength")).isEqualTo("${BCRYPT_STRENGTH:12}");
     }
 
     @Test

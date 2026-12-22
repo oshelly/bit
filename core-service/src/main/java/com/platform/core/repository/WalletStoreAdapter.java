@@ -27,7 +27,7 @@ public class WalletStoreAdapter implements WalletStore {
     @Override
     public boolean insertIfAbsent(Wallet wallet) {
         return jdbc.update(
-                "INSERT INTO wallets (wallet_id, user_id, currency, wallet_type, balance, time_zone) "
+                "INSERT INTO wallet.wallets (wallet_id, user_id, currency, wallet_type, balance, time_zone) "
                         + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id) DO NOTHING",
                 wallet.walletId(), wallet.userId(), wallet.currency(), wallet.type().name(),
                 wallet.balance().amount(), wallet.timeZone().getId()) == 1;
@@ -70,7 +70,7 @@ public class WalletStoreAdapter implements WalletStore {
     public Money debitFundingWallet(UUID fundingWalletId, Money amount) {
         try {
             BigDecimal balance = jdbc.queryForObject(
-                    "UPDATE wallets SET balance = balance - ?, version = version + 1, updated_at = NOW() "
+                    "UPDATE wallet.wallets SET balance = balance - ?, version = version + 1, updated_at = NOW() "
                             + "WHERE wallet_id = ? AND wallet_type = 'SYSTEM_FUNDING' RETURNING balance",
                     BigDecimal.class, amount.amount(), fundingWalletId);
             return Money.ils(balance);

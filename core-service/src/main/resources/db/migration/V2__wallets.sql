@@ -1,4 +1,4 @@
--- Wallets: current balance per wallet and the row-lock target for all balance changes.
+-- Wallets (schema wallet): current balance per wallet and the row-lock target for all balance changes.
 -- wallet_id is a platform-generated surrogate key, decoupled from the owning user.
 CREATE TABLE wallets (
     wallet_id   UUID          NOT NULL,
@@ -15,7 +15,7 @@ CREATE TABLE wallets (
     CONSTRAINT pk_wallets PRIMARY KEY (wallet_id),
     -- One wallet per user; PostgreSQL allows many NULLs, so the 16 funding wallets do not collide.
     CONSTRAINT uq_wallets_user UNIQUE (user_id),
-    CONSTRAINT fk_wallets_user FOREIGN KEY (user_id) REFERENCES users (user_id),
+    CONSTRAINT fk_wallets_user FOREIGN KEY (user_id) REFERENCES user_directory (user_id),
     CONSTRAINT ck_wallets_owner CHECK ((wallet_type = 'SYSTEM_FUNDING' AND user_id IS NULL)
         OR (wallet_type = 'CUSTOMER' AND user_id IS NOT NULL)),
     CONSTRAINT ck_wallets_currency CHECK (currency = 'ILS'),

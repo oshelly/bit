@@ -2,26 +2,19 @@ package com.platform.core.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.platform.core.api.controller.AuthController;
 import com.platform.core.api.controller.PaymentRequestController;
 import com.platform.core.api.controller.TransactionController;
 import com.platform.core.api.controller.TransferController;
-import com.platform.core.api.controller.UserController;
 import com.platform.core.api.controller.WalletController;
 import com.platform.core.api.dto.CreatePaymentRequestRequest;
-import com.platform.core.api.dto.LoginRequest;
-import com.platform.core.api.dto.RegisterRequest;
 import com.platform.core.api.dto.TransferRequest;
 import com.platform.core.config.OpenApiConfig;
 import com.platform.core.domain.Money;
 import com.platform.core.domain.PhoneNumber;
-import com.platform.core.service.AuthService;
 import com.platform.core.service.PaymentRequestService;
-import com.platform.core.service.RegistrationService;
 import com.platform.core.service.TransactionHistoryService;
 import com.platform.core.service.TransactionQueryService;
 import com.platform.core.service.TransferService;
-import com.platform.core.service.UserService;
 import com.platform.core.service.WalletService;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -51,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Fast documentation check (no Docker): generates the real OpenAPI document from the controllers with mocked services
  * and asserts it is complete enough to use Swagger UI without guessing payloads.
  */
-@WebMvcTest(controllers = {AuthController.class, UserController.class, WalletController.class,
+@WebMvcTest(controllers = {WalletController.class,
         TransferController.class, TransactionController.class, PaymentRequestController.class})
 @AutoConfigureMockMvc(addFilters = false)
 @Import({OpenApiConfig.class, SpringDocConfiguration.class, SpringDocConfigProperties.class,
@@ -60,8 +53,6 @@ class OpenApiDocumentationTest {
 
     private static final Set<String> HTTP_METHODS = Set.of("get", "post", "put", "patch", "delete");
     private static final Map<String, Class<?>> BODY_TYPES = Map.of(
-            "/api/v1/auth/register", RegisterRequest.class,
-            "/api/v1/auth/login", LoginRequest.class,
             "/api/v1/transfers", TransferRequest.class,
             "/api/v1/payment-requests", CreatePaymentRequestRequest.class);
     private static final Set<String> PHONE_FIELDS = Set.of("phoneNumber", "recipientPhoneNumber", "payerPhoneNumber");
@@ -73,12 +64,6 @@ class OpenApiDocumentationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockitoBean
-    private RegistrationService registrationService;
-    @MockitoBean
-    private AuthService authService;
-    @MockitoBean
-    private UserService userService;
     @MockitoBean
     private WalletService walletService;
     @MockitoBean
@@ -123,10 +108,9 @@ class OpenApiDocumentationTest {
     }
 
     @Test
-    void allElevenBusinessOperationsAreDocumented() throws Exception {
+    void allEightBusinessOperationsAreDocumented() throws Exception {
         assertThat(operations(spec())).extracting(Operation::id).contains(
-                "POST /api/v1/auth/register", "POST /api/v1/auth/login", "GET /api/v1/users/me",
-                "GET /api/v1/users/search", "GET /api/v1/wallets/me", "POST /api/v1/transfers",
+                "GET /api/v1/wallets/me", "POST /api/v1/transfers",
                 "GET /api/v1/transactions", "GET /api/v1/transactions/{transactionId}",
                 "POST /api/v1/payment-requests", "GET /api/v1/payment-requests",
                 "POST /api/v1/payment-requests/{requestId}/accept", "POST /api/v1/payment-requests/{requestId}/reject");
@@ -141,17 +125,13 @@ class OpenApiDocumentationTest {
     }
 
     @Test
-    void protectedOperationsRequireTheBearerSchemeAndAuthOperationsArePublic() throws Exception {
+    void everyOperationRequiresTheBearerScheme() throws Exception {
         JsonNode spec = spec();
         assertThat(spec.path("components").path("securitySchemes").path("bearerAuth").path("scheme").asText())
                 .isEqualTo("bearer");
         for (Operation op : operations(spec)) {
             JsonNode security = op.node().has("security") ? op.node().path("security") : spec.path("security");
-            if (op.path().startsWith("/api/v1/auth/")) {
-                assertThat(security.size()).as("%s is public", op.id()).isZero();
-            } else {
-                assertThat(security.toString()).as("%s needs bearerAuth", op.id()).contains("bearerAuth");
-            }
+            assertThat(security.toString()).as("%s needs bearerAuth", op.id()).contains("bearerAuth");
         }
     }
 
@@ -203,9 +183,7 @@ class OpenApiDocumentationTest {
                 }
             }
             assertThat(hasSuccess).as("%s has a 2xx response", op.id()).isTrue();
-            if (!op.path().startsWith("/api/v1/auth/")) {
-                assertThat(responses.has("401")).as("%s documents 401", op.id()).isTrue();
-            }
+            assertThat(responses.has("401")).as("%s documents 401", op.id()).isTrue();
         }
     }
 

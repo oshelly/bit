@@ -76,7 +76,7 @@ public class PaymentRequestController {
             @ApiResponse(responseCode = "200", description = "Replay: the same `Idempotency-Key` and payload were already processed; the stored request is returned."),
             @ApiResponse(responseCode = "400", description = "Invalid input: missing or oversized `Idempotency-Key`, bad phone number, amount <= 0 or with more than 4 decimals, "
                     + "unsupported currency, note longer than 255 characters."),
-            @ApiResponse(responseCode = "404", description = "`RESOURCE_NOT_FOUND`: no user is registered with the payer phone number (the detail names it)."),
+            @ApiResponse(responseCode = "404", description = "`RESOURCE_NOT_FOUND`: you have no wallet yet (provisioning not finished), or no user is registered with the payer phone number (the detail names it)."),
             @ApiResponse(responseCode = "409", description = "`IDEMPOTENCY_KEY_REUSED`: this key was used before with a different payer, amount, currency or note."),
             @ApiResponse(responseCode = "422", description = "`SELF_TRANSFER_NOT_ALLOWED`: you cannot ask yourself for money.")})
     @PostMapping

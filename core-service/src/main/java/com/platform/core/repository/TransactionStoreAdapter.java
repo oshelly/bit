@@ -46,7 +46,7 @@ public class TransactionStoreAdapter implements TransactionStore {
     @Override
     public boolean insertIfAbsent(Transaction t) {
         return jdbc.update(
-                "INSERT INTO transactions (transaction_id, transaction_type, status, initiator_wallet_id, "
+                "INSERT INTO wallet.transactions (transaction_id, transaction_type, status, initiator_wallet_id, "
                         + "source_wallet_id, target_wallet_id, amount, currency, idempotency_key, request_hash, created_at, "
                         + "reverses_transaction_id) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -59,26 +59,26 @@ public class TransactionStoreAdapter implements TransactionStore {
     @Override
     public Optional<Transaction> findByIdempotencyKey(UUID initiatorWalletId, String idempotencyKey) {
         List<Transaction> rows = jdbc.query(
-                "SELECT * FROM transactions WHERE initiator_wallet_id = ? AND idempotency_key = ?",
+                "SELECT * FROM wallet.transactions WHERE initiator_wallet_id = ? AND idempotency_key = ?",
                 MAPPER, initiatorWalletId, idempotencyKey);
         return rows.stream().findFirst();
     }
 
     @Override
     public Optional<Transaction> findById(UUID transactionId) {
-        return jdbc.query("SELECT * FROM transactions WHERE transaction_id = ?", MAPPER, transactionId)
+        return jdbc.query("SELECT * FROM wallet.transactions WHERE transaction_id = ?", MAPPER, transactionId)
                 .stream().findFirst();
     }
 
     @Override
     public boolean markCompletedIfPending(UUID transactionId) {
-        return jdbc.update("UPDATE transactions SET status = 'COMPLETED', version = version + 1, updated_at = NOW() "
+        return jdbc.update("UPDATE wallet.transactions SET status = 'COMPLETED', version = version + 1, updated_at = NOW() "
                 + "WHERE transaction_id = ? AND status = 'PENDING'", transactionId) == 1;
     }
 
     @Override
     public boolean markFailedIfPending(UUID transactionId, String failureReason) {
-        return jdbc.update("UPDATE transactions SET status = 'FAILED', failure_reason = ?, version = version + 1, "
+        return jdbc.update("UPDATE wallet.transactions SET status = 'FAILED', failure_reason = ?, version = version + 1, "
                 + "updated_at = NOW() WHERE transaction_id = ? AND status = 'PENDING'", failureReason, transactionId) == 1;
     }
 
@@ -104,7 +104,7 @@ public class TransactionStoreAdapter implements TransactionStore {
             where.append(" AND t.status = ?");
             criteria.add(filter.status().name());
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM transactions t WHERE " + where, Long.class,
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM wallet.transactions t WHERE " + where, Long.class,
                 criteria.toArray());
         List<Object> args = new ArrayList<>();
         args.add(walletId);
@@ -114,11 +114,11 @@ public class TransactionStoreAdapter implements TransactionStore {
         List<TransactionHistoryItem> items = jdbc.query(
                 "SELECT t.transaction_id, t.created_at, t.amount, t.currency, t.transaction_type, t.status, "
                         + "t.source_wallet_id, sw.wallet_type AS source_type, cu.phone_number, cu.full_name "
-                        + "FROM transactions t "
-                        + "JOIN wallets sw ON sw.wallet_id = t.source_wallet_id "
-                        + "LEFT JOIN wallets cw ON cw.wallet_id = "
+                        + "FROM wallet.transactions t "
+                        + "JOIN wallet.wallets sw ON sw.wallet_id = t.source_wallet_id "
+                        + "LEFT JOIN wallet.wallets cw ON cw.wallet_id = "
                         + "  CASE WHEN t.source_wallet_id = ? THEN t.target_wallet_id ELSE t.source_wallet_id END "
-                        + "LEFT JOIN users cu ON cu.user_id = cw.user_id "
+                        + "LEFT JOIN wallet.user_directory cu ON cu.user_id = cw.user_id "
                         + "WHERE " + where + " "
                         + "ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT ? OFFSET ?",
                 (rs, rowNum) -> {

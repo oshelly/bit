@@ -1,0 +1,22 @@
+package com.platform.identity.domain.exception;
+
+public final class BusinessRuleException extends PlatformException {
+
+    public BusinessRuleException() {
+        super(ErrorCode.BUSINESS_RULE_VIOLATION);
+    }
+
+    public BusinessRuleException(Throwable cause) {
+        super(ErrorCode.BUSINESS_RULE_VIOLATION, cause);
+    }
+
+    /** Use for a specific business error such as {@code INVALID_STATE_TRANSITION}. */
+    public BusinessRuleException(ErrorCode errorCode) {
+        super(errorCode);
+    }
+
+    /** {@code detail} must be built only from fixed templates and validated values (see {@link PlatformException}). */
+    public BusinessRuleException(ErrorCode errorCode, String detail) {
+        super(errorCode, detail);
+    }
+}

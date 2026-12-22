@@ -34,19 +34,9 @@ public class DomainMetrics {
                 .record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
     }
 
-    /** One registration or login attempt: only the operation and the closed outcome set are tagged. */
-    public void recordAuth(AuthOperation operation, AuthOutcome outcome) {
-        registry.counter("payments.auth.total", "operation", operation.name(), "outcome", outcome.name()).increment();
-    }
-
-    public static AuthOutcome authOutcomeOf(Exception exception) {
-        if (exception instanceof ConflictException) {
-            return AuthOutcome.DUPLICATE;
-        }
-        if (exception instanceof com.platform.core.domain.exception.UnauthorizedException) {
-            return AuthOutcome.BAD_CREDENTIALS;
-        }
-        return AuthOutcome.FAILURE;
+    /** One wallet provisioning attempt of the user saga: only the closed {@link ProvisioningOutcome} set is tagged. */
+    public void recordProvisioning(ProvisioningOutcome outcome) {
+        registry.counter("payments.wallet.provisioning.total", "outcome", outcome.name()).increment();
     }
 
     /** One payment request operation: only the operation and the closed outcome set are tagged. */

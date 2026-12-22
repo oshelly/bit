@@ -84,14 +84,14 @@ class TransferConcurrencyIntegrationTest extends AbstractTransferIntegrationTest
                 ? transfer(a, b, "7.5", UUID.randomUUID().toString())
                 : transfer(b, a, "3.25", UUID.randomUUID().toString()));
 
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM wallets", BigDecimal.class))
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM wallet.wallets", BigDecimal.class))
                 .isEqualByComparingTo("0");
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM ledger_entries", BigDecimal.class))
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM wallet.ledger_entries", BigDecimal.class))
                 .isEqualByComparingTo("0");
         assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM wallets w WHERE w.balance <> COALESCE((SELECT SUM(amount) FROM ledger_entries l "
+                "SELECT COUNT(*) FROM wallet.wallets w WHERE w.balance <> COALESCE((SELECT SUM(amount) FROM wallet.ledger_entries l "
                         + "WHERE l.wallet_id = w.wallet_id), 0)", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallets WHERE wallet_type = 'CUSTOMER' AND balance < 0",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.wallets WHERE wallet_type = 'CUSTOMER' AND balance < 0",
                 Integer.class)).isZero();
     }
 }

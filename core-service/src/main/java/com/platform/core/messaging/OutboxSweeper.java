@@ -1,6 +1,7 @@
 package com.platform.core.messaging;
 
 import com.platform.core.domain.ClaimedOutboxEvent;
+import com.platform.core.domain.OutboxEvent;
 import com.platform.core.domain.OutboxSettings;
 import com.platform.core.service.OutboxService;
 import com.platform.observability.LogContext;
@@ -39,15 +40,18 @@ public class OutboxSweeper {
     private final OutboxSettings settings;
     private final boolean enabled;
     private final String topic;
+    private final String lifecycleTopic;
 
     public OutboxSweeper(OutboxService outbox, KafkaTemplate<String, String> kafka, OutboxSettings settings,
                          @Value("${platform.outbox.sweeper.enabled:true}") boolean enabled,
-                         @Value("${platform.outbox.topic:transactions.settlement}") String topic) {
+                         @Value("${platform.outbox.topic:transactions.settlement}") String topic,
+                         @Value("${platform.outbox.lifecycle-topic:wallet.lifecycle.events}") String lifecycleTopic) {
         this.outbox = outbox;
         this.kafka = kafka;
         this.settings = settings;
         this.enabled = enabled;
         this.topic = topic;
+        this.lifecycleTopic = lifecycleTopic;
     }
 
     @Scheduled(fixedDelayString = "${platform.outbox.poll-interval:100ms}")
@@ -79,7 +83,7 @@ public class OutboxSweeper {
     private CompletableFuture<?> send(ClaimedOutboxEvent event) {
         try (LogContext.Scope ignored = scopeFor(event, "KAFKA_PUBLISH")) {
             ProducerRecord<String, String> record =
-                    new ProducerRecord<>(topic, event.aggregateId().toString(), event.payload());
+                    new ProducerRecord<>(topicFor(event.eventType()), event.aggregateId().toString(), event.payload());
             record.headers().add(EVENT_ID_HEADER, event.eventId().toString().getBytes(StandardCharsets.UTF_8));
             record.headers().add(EVENT_TYPE_HEADER, event.eventType().getBytes(StandardCharsets.UTF_8));
             // The producer interceptor copies TID and SID from the MDC into the record headers.
@@ -89,6 +93,11 @@ public class OutboxSweeper {
         } finally {
             LogContext.clear();
         }
+    }
+
+    /** Ledger events go to the settlement topic; wallet lifecycle events (the saga confirmation) go to their own topic. */
+    String topicFor(String eventType) {
+        return OutboxEvent.WALLET_PROVISIONED.equals(eventType) ? lifecycleTopic : topic;
     }
 
     private void complete(InFlight publication) {

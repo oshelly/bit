@@ -46,12 +46,13 @@ public class OpenApiConfig {
                         .title("Bit Payments Platform API")
                         .version("0.1.0")
                         .description("""
-                                Single-currency (`ILS`) peer-to-peer payments: registration with an automatic funded wallet, \
-                                transfers by phone number, payment requests and a paginated transaction history.
+                                Single-currency (`ILS`) wallet service: peer-to-peer transfers by phone number, payment requests and a \
+                                paginated transaction history. Wallets are provisioned (and funded) asynchronously after a user registers \
+                                on identity-service.
 
                                 **Try it out in 3 steps**
-                                1. Call `POST /api/v1/auth/register` (the prefilled example works as is; use a phone number \
-                                nobody registered yet). The response contains a `token`.
+                                1. Call `POST /api/v1/auth/register` on identity-service (port 8081; use a phone number \
+                                nobody registered yet). The response contains a `token`; your wallet appears a moment later (404 until then).
                                 2. Click **Authorize** (top right), paste the token (no `Bearer ` prefix) and confirm.
                                 3. Call any other endpoint. For `POST /transfers`, `POST /payment-requests` and \
                                 `POST /payment-requests/{requestId}/accept` also send a unique `Idempotency-Key` \
@@ -59,7 +60,7 @@ public class OpenApiConfig {
 
                                 **Conventions**
                                 - Versioning: URI versioning, everything lives under `/api/v1`.
-                                - Authentication: stateless JWT (HS256) in `Authorization: Bearer <token>`. Only `/api/v1/auth/**` is public.
+                                - Authentication: stateless JWT (HS256) in `Authorization: Bearer <token>`. Tokens are issued by identity-service; this service only validates them.
                                 - Money: decimal string or number with at most 4 decimal places; only `ILS` is supported.
                                 - Phone numbers: international `+9725XXXXXXXX` or local `05XXXXXXXX` (normalized to international).
                                 - Idempotency: the same `Idempotency-Key` with the same payload replays the stored result \
@@ -71,8 +72,6 @@ public class OpenApiConfig {
                 .externalDocs(new ExternalDocumentation()
                         .description("Design, architecture and runbook (README.md, DESIGN.md, ARCHITECTURE.md in the repository)"))
                 .tags(List.of(
-                        new Tag().name("Authentication").description("Public. Register a user (creates the wallet and credits the welcome balance) and log in."),
-                        new Tag().name("Users").description("The caller's profile and lookup of another user by phone number."),
                         new Tag().name("Wallet").description("The caller's own wallet and balance."),
                         new Tag().name("Transfers").description("Send money to another user by phone number."),
                         new Tag().name("Transactions").description("Paginated history of the caller's wallet and lookup of one transaction."),
@@ -81,8 +80,8 @@ public class OpenApiConfig {
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
                         .bearerFormat("JWT")
-                        .description("JWT returned by `POST /api/v1/auth/register` or `POST /api/v1/auth/login` "
-                                + "(field `token`). Paste only the token; Swagger UI adds the `Bearer ` prefix.")))
+                        .description("JWT issued by identity-service (`POST /api/v1/auth/register` or `/login`, "
+                                + "field `token`). Paste only the token; Swagger UI adds the `Bearer ` prefix.")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
     }
 
@@ -112,12 +111,12 @@ public class OpenApiConfig {
 
     /**
      * Points every 4xx and 5xx response at the shared {@code ProblemDetail} schema and documents the {@code 401} that
-     * the security filter chain returns for every endpoint outside {@code /api/v1/auth/**}.
+     * the security filter chain returns for every endpoint.
      */
     @Bean
     public OperationCustomizer problemResponsesCustomizer() {
         return (operation, handlerMethod) -> {
-            boolean publicEndpoint = handlerMethod.getBeanType().getSimpleName().equals("AuthController");
+            boolean publicEndpoint = false;
             if (operation.getResponses() == null) {
                 operation.setResponses(new io.swagger.v3.oas.models.responses.ApiResponses());
             }

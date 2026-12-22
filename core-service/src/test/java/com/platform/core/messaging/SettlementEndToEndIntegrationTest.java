@@ -40,7 +40,9 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
     @BeforeEach
     void isolate() throws Exception {
         for (org.springframework.kafka.listener.MessageListenerContainer container : registry.getListenerContainers()) {
-            org.springframework.kafka.test.utils.ContainerTestUtils.waitForAssignment(container, 6);
+            if (container.isRunning()) { // the provisioning consumer is disabled in these tests
+                org.springframework.kafka.test.utils.ContainerTestUtils.waitForAssignment(container, 6);
+            }
         }
         // Rows left by other test classes may reference state this test does not control.
         OutboxFixture.neutralizeExistingPendingEvents(jdbc);
@@ -69,7 +71,7 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
 
         assertThat(balanceOf(source)).isEqualByComparingTo("70");
         assertThat(balanceOf(target)).isEqualByComparingTo("30");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE transaction_id = ?::uuid AND status = 'PUBLISHED'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE transaction_id = ?::uuid AND status = 'PUBLISHED'",
                 Integer.class, transferTx)).isEqualTo(1);
     }
 
@@ -84,7 +86,7 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
         awaitApiStatus(transferTx, "FAILED");
 
         String reversalId = jdbc.queryForObject(
-                "SELECT transaction_id::text FROM transactions WHERE reverses_transaction_id = ?::uuid", String.class, transferTx);
+                "SELECT transaction_id::text FROM wallet.transactions WHERE reverses_transaction_id = ?::uuid", String.class, transferTx);
         JsonNode reversal = transaction(reversalId);
         assertThat(reversal.path("type").asText()).isEqualTo("REVERSAL");
         assertThat(reversal.path("status").asText()).isEqualTo("COMPLETED");

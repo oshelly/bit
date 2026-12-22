@@ -2,7 +2,7 @@
 
 Single-currency (`ILS`) P2P payment app: phone-number registration with an automatic funded wallet, stateless JWT authentication, peer-to-peer (P2P) transfers by phone number, payment requests (ask, accept, reject), a paginated transaction history, and asynchronous settlement.
 
-Modules: `logs-observability` (correlation and structured logging starter) and `core-service` (domain, service, repository, messaging, api, config).
+Modules: `logs-observability` (correlation and structured logging starter), `identity-service` (port 8081, schema `identity`: users, credentials, JWT issuing) and `core-service` (port 8080, schema `wallet`: wallets, ledger, transfers, payment requests, history, outbox, settlement; domain, service, repository, messaging, api, config). The two services are separate Spring Boot applications with database-per-service and a Kafka saga between them (sections 15 and 16). Sections 4, 11 and 13 describe the original single-database design; where they mention the `users` table, registration or login in `core-service`, sections 15 and 16 are authoritative.
 
 ---
 
@@ -11,9 +11,9 @@ Modules: `logs-observability` (correlation and structured logging starter) and `
 ### 1.1 Functional Scope
 | Capability | Description |
 |---|---|
-| User onboarding | `POST /api/v1/auth/register` creates a user (phone number, name, BCrypt password hash) and its one `ILS` wallet, and credits `app.wallet.initial-balance` (default `1,000.0000`) from a `SYSTEM_FUNDING` wallet, all in one ACID transaction. No KYC, no wallet closure. |
-| Authentication | Stateless JWT (`HS256`) from register or login. Every `/api/v1` endpoint except `/api/v1/auth/**` needs `Authorization: Bearer <token>`. A user only spends from their own wallet and only reads transactions they are a party to. |
-| Deposit (internal) | `DepositService` credits a customer wallet from a system funding wallet. It has no public endpoint any more: its only callers are registration (initial credit) and tests. Requires an idempotency key. |
+| User onboarding | `POST /api/v1/auth/register` on **identity-service** creates the user (phone number, name, BCrypt password hash) as `PROVISIONING`. **core-service** then provisions the user's one `ILS` wallet asynchronously from `UserRegisteredEvent` and credits `app.wallet.initial-balance` (default `1,000.0000`) from a `SYSTEM_FUNDING` wallet through the double-entry ledger; identity flips the user to `ACTIVE` on `WalletProvisionedEvent` (section 16). Until then the wallet endpoints answer `404`. |
+| Authentication | Stateless JWT (`HS256`) issued by identity-service on register or login and validated by both services with the shared `JWT_SECRET` and `JWT_ISSUER`. Every core-service `/api/v1` endpoint needs `Authorization: Bearer <token>`. A user only spends from their own wallet and sees only their own history. |
+| Deposit (internal) | `DepositService` credits a customer wallet from a system funding wallet. It has no public endpoint: its callers are the wallet provisioning saga (initial credit) and tests. Requires `Idempotency-Key`. |
 | P2P transfer | Synchronously moves `ILS` between two customer wallets with double-entry ledger postings. Requires `Idempotency-Key`. |
 | Async settlement | A transactional outbox relays a settlement event to Kafka 4.0. A consumer moves the transaction from `PENDING` to `COMPLETED` (or `FAILED` with reversal). |
 | Payment requests | A requester asks another user (by phone) for money. Only the payer can accept (the transfer payer to requester runs atomically with the status change) or reject. Idempotent create, state-based replay on accept and reject (section 13). |
@@ -177,21 +177,20 @@ New `ErrorCode` values (closed set, safe messages): `INVALID_STATE_TRANSITION` (
 
 ## 4. PostgreSQL Schema Plan (6 Tables)
 
-One Flyway file per table, in dependency order: `V1__users.sql`, `V2__wallets.sql`, `V3__transactions.sql`, `V4__ledger_entries.sql`, `V5__outbox_events.sql`, `V6__payment_requests.sql`. During development, edit the owning file in place (no patch migrations). `spring.jpa.hibernate.ddl-auto=validate`. All timestamps are `TIMESTAMPTZ NOT NULL DEFAULT NOW()`. All money columns are `NUMERIC(19,4)`.
+One Flyway file per table in the `wallet` schema, in dependency order: `V1__user_directory.sql` (replaced `V1__users.sql` in Slice B), `V2__wallets.sql`, `V3__transactions.sql`, `V4__ledger_entries.sql`, `V5__outbox_events.sql`, `V6__payment_requests.sql`. During development, edit the owning file in place (no patch migrations). `spring.jpa.hibernate.ddl-auto=validate`. All timestamps are `TIMESTAMPTZ NOT NULL DEFAULT NOW()`. All money columns are `NUMERIC(19,4)`.
 
-### 4.0 `users`
-Purpose: identity and credentials; the login identifier is the phone number.
+### 4.0 `user_directory` (Slice B; replaced the `users` table in this schema)
+Purpose: local read model (projection) of the users owned by identity-service, fed by `UserRegisteredEvent`. It holds no credentials and `wallet` has no database-level dependency on the `identity` schema. The original `users` definition lives on in `identity.users` (section 15).
 
 | Column | Type | Constraints |
 |---|---|---|
 | `user_id` | `UUID` | `PRIMARY KEY` |
 | `phone_number` | `VARCHAR(20)` | `NOT NULL`, `UNIQUE`, `CHECK (phone_number ~ '^\+[1-9][0-9]{7,14}$')` (strict E.164, normalized before insert) |
 | `full_name` | `VARCHAR(120)` | `NOT NULL`, `CHECK (length(btrim(full_name)) > 0)` |
-| `password_hash` | `VARCHAR(255)` | `NOT NULL` (BCrypt, cost 12; never exposed in a DTO, log or `toString`) |
-| `time_zone` | `VARCHAR(64)` | `NOT NULL DEFAULT 'Asia/Jerusalem'` (IANA id) |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` |
+| `time_zone` | `VARCHAR(64)` | `NOT NULL` (IANA id; copied onto the wallet) |
+| `synced_at` | `TIMESTAMPTZ` | `NOT NULL` (when the projection row was last written) |
 
-Index: `uq_users_phone` serves `WHERE phone_number = ?` (login, search, duplicate guard). Insert-only in this slice, so there is no `version` column. Concurrency: `INSERT ... ON CONFLICT (phone_number) DO NOTHING`.
+Index: `uq_user_directory_phone` serves `WHERE phone_number = ?` (transfer and payment request lookup). No `version` column. Concurrency: `INSERT ... ON CONFLICT (user_id) DO UPDATE` makes redelivery idempotent. `wallets.user_id`, `payment_requests.requester_id` and `payer_id` reference `user_directory(user_id)` locally.
 
 ### 4.1 `wallets`
 Purpose: current balance per wallet and the lock target.
@@ -380,7 +379,7 @@ When velocity or rate limiting is built, the design to start from is:
 
 ## 11. Implementation Notes (Slice 1: Users, Authentication, Security and Auto-Wallet Onboarding)
 
-### 11.1 Registration (one ACID transaction)
+### 11.1 Registration (one ACID transaction) (superseded by sections 15 and 16: registration moved to identity-service and wallet creation to the Kafka saga)
 ```text
 POST /api/v1/auth/register {phoneNumber, fullName, password, timeZone?}
   ---> validate: PhoneNumber.of (strip separators, 05XXXXXXXX ---> +9725XXXXXXXX, strict E.164),
@@ -480,5 +479,44 @@ A failure of the credit (for example a database error) rolls back the user and t
 
 Not implemented. The full list lives in `README.md` section 9 (TLS/SSL termination, SMS OTP, refresh token rotation, Redis velocity and rate limiting (section 5 above), cursor pagination, payment request expiry, and more). The architectural items below affect the design in this document:
 
-- **Microservices Decomposition with Database-per-Service:** Evolve the current Modular Monolith into independently deployable bounded-context microservices (**Identity & User Service**, **Wallet & Core Ledger Service**, **Payment Requests Service**, and **Notifications Service**), where each microservice owns its own isolated database schema (strictly no shared tables or cross-service joins) and coordinates cross-service workflows asynchronously via domain events over Kafka (Saga pattern) instead of distributed 2PC transactions.
+- **Microservices Decomposition with Database-per-Service (Identity and Wallet split done in Slices A and B, sections 15 and 16; the remaining Payment Requests and Notifications services are still TBD):** Evolve the current Modular Monolith into independently deployable bounded-context microservices (**Identity & User Service**, **Wallet & Core Ledger Service**, **Payment Requests Service**, and **Notifications Service**), where each microservice owns its own isolated database schema (strictly no shared tables or cross-service joins) and coordinates cross-service workflows asynchronously via domain events over Kafka (Saga pattern) instead of distributed 2PC transactions.
 - **Denormalized Transaction History Read Model (CQRS):** Maintain a dedicated, single-table flattened read projection (`transaction_history_view`) populated asynchronously via Kafka consumers, eliminating multi-table `JOIN` overhead across `transactions`, `wallets`, and `users` and maximizing read throughput at high scale.
+
+---
+
+## 15. Microservices Split, Slice A: `identity-service` and the User Provisioning Saga (APPROVED)
+
+1. **Scope:** a new module `identity-service` (port 8081) owns registration, login, `/users/me` and `/users/search` and the PostgreSQL schema `identity` (`users`, `outbox_events`; database-per-service on a shared server, Flyway confined to that schema). `core-service` is untouched in this slice.
+2. **Saga (choreography, no distributed transaction):**
+```text
+ register ---> [ users(PROVISIONING) + outbox(USER_REGISTERED) ]  one local ACID transaction
+          ---> sweeper ---> Kafka identity.users.events ---> wallet side creates the wallet (Slice B)
+          <--- Kafka wallet.lifecycle.events (WalletProvisionedEvent) <--- wallet side
+          ---> UPDATE users SET status='ACTIVE' WHERE status='PROVISIONING'   (idempotent)
+```
+3. **Consistency:** the user and the event commit together (transactional outbox); delivery is at-least-once; activation is a guarded `UPDATE`, so redelivery and unknown users are acknowledged no-ops. A `PROVISIONING` user can log in and watch `GET /api/v1/users/me` change to `ACTIVE`.
+4. **Authentication across services:** both services share `JWT_SECRET` and `JWT_ISSUER` (`bit-p2p-app`) with HS256, so one token works on both. Duplicating the domain code (phone, password policy, exceptions) instead of a shared library is deliberate: only `logs-observability` is shared.
+5. **TBD:** RS256 with a JWKS endpoint so the signing key is never shared; a compensation path for a user stuck in `PROVISIONING`. (The wallet-side consumer and producer and the removal of the duplicated `users` table from `core-service` were delivered in Slice B, section 16.)
+
+---
+
+## 16. Microservices Split, Slice B: `core-service` as the Wallet Service (APPROVED)
+
+1. **Scope:** `core-service` now owns only the PostgreSQL schema `wallet` (`user_directory`, `wallets`, `transactions`, `ledger_entries`, `outbox_events`, `payment_requests`; Flyway `schemas=wallet`, `default-schema=wallet`, own `flyway_schema_history`) and no longer has registration, login, user endpoints, password hashing or token issuing (`AuthController`, `UserController`, `RegistrationService`, `AuthService`, `UserService`, `BcryptPasswordHasher` and `JwtTokenIssuer` were removed). It keeps JWT validation as an OAuth2 resource server (`JwtDecoder` with the shared `JWT_SECRET` and `JWT_ISSUER`).
+2. **No cross-schema dependency:** the `users` table and every `REFERENCES users(...)` are gone. A local read model `wallet.user_directory (user_id PK, phone_number UNIQUE, full_name, time_zone, synced_at)` is referenced by `wallets.user_id` and `payment_requests.requester_id` / `payer_id`. All runtime SQL is qualified `wallet.<table>` (JPA: `@Table(schema = "wallet")`), and the ledger trigger function qualifies its table, so nothing relies on `search_path`. `outbox_events.transaction_id` became nullable because `WALLET_PROVISIONED` is not a ledger event.
+3. **Provisioning saga, wallet side (choreography, at-least-once, idempotent):**
+```text
+ [Kafka identity.users.events] UserRegisteredEvent {userId, phoneNumber, fullName, timeZone}
+   ---> UserEventsConsumer ---> WalletProvisioningService.provision      ONE ACID transaction:
+          upsert wallet.user_directory                                   (ON CONFLICT (user_id) DO UPDATE)
+          INSERT wallet.wallets CUSTOMER ILS (zone from the event)       (ON CONFLICT (user_id) DO NOTHING: 0 rows = redelivery, stop here)
+          DepositService.deposit(app.wallet.initial-balance)             SYSTEM_FUNDING --- DEBIT/CREDIT ---> wallet, key registration-credit:<userId>
+          INSERT wallet.outbox_events WALLET_PROVISIONED {userId, walletId, provisionedAt}
+        COMMIT ---> ack the Kafka offset
+   ---> OutboxSweeper ---> [Kafka wallet.lifecycle.events] key = userId  ---> identity: users.status PROVISIONING ---> ACTIVE
+```
+4. **Failure handling:** a crash before the commit leaves nothing behind and Kafka redelivers; a crash after the commit but before the ack redelivers an event that finds the wallet and does nothing; an unreadable or invalid event is not acknowledged, retried three times (500 ms doubling) and dead-lettered to `identity.users.events.dlt`. The outbox sweeper routes by event type (`WALLET_PROVISIONED` to `wallet.lifecycle.events`, ledger events to `transactions.settlement`).
+5. **User-visible behavior:** between registration and provisioning (normally well under two seconds) a valid token gets `404 RESOURCE_NOT_FOUND` ("Wallet of user <id> was not found.", `ResourceNotFoundException.walletOfUser`) from `GET /api/v1/wallets/me`, `POST /api/v1/transfers` (sender side) and `POST /api/v1/payment-requests` (requester side); no extra state is invented to hide the window.
+6. **Trade-offs:** eventual consistency instead of a distributed transaction; a duplicated phone-number projection (the price of no cross-service joins); a shared HS256 secret until RS256/JWKS. A user whose event is dead-lettered stays `PROVISIONING` until an operator replays it (no replay tooling yet).
+7. **Observability:** `flow=WALLET_PROVISIONING` with `step` `CONSUME` and `PROVISION`, metric `payments.wallet.provisioning.total{outcome=PROVISIONED|ALREADY_PROVISIONED|FAILURE}`, and the original `TID` restored from the Kafka headers.
+8. **Verification status:** the fast unit tests are GREEN (`mvn test -Dtest="*Test,!*IntegrationTest" -Djacoco.skip=true`). The integration tests were updated for the `wallet` schema (qualified SQL, `user_directory` fixtures, test-side token minting) and a `WalletProvisioningIntegrationTest` was added, but they have **not been run**; `mvn verify` is the pending final gate. A local database created before this slice must be recreated (`docker compose down -v`) because the migrations were edited in place.

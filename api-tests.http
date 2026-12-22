@@ -1,5 +1,5 @@
-### Run the requests top to bottom. Registration credits app.wallet.initial-balance (default 1000.0000 ILS) per user.
-### Every /api/v1 endpoint except /api/v1/auth/** needs "Authorization: Bearer <token>".
+### Run the requests top to bottom (needs identity-service on 8081 AND core-service on 8080). The wallet saga credits app.wallet.initial-balance (default 1000.0000 ILS) per new user.
+### Every /api/v1 endpoint except /api/v1/auth/** on identity-service needs "Authorization: Bearer <token>" (one token works on both services).
 
 ### Health & Probes Check (public)
 GET http://localhost:8080/actuator/health
@@ -32,13 +32,21 @@ Accept: application/json
     });
 %}
 
-### Register the SENDER: creates user + wallet + 1000.0000 ILS credit in one transaction (201)
+### ---------------------------------------------------------------------------------------------
+### Two services, two schemas: identity-service (8081, schema "identity") owns users, credentials and tokens;
+### core-service (8080, schema "wallet") owns wallets, ledger, transfers and payment requests.
+### Registration saga: identity saves the user as PROVISIONING and emits UserRegisteredEvent (identity.users.events);
+### core-service creates the wallet + 1000.0000 ILS credit and emits WalletProvisionedEvent (wallet.lifecycle.events);
+### identity then flips the user PROVISIONING ---> ACTIVE. Wallet endpoints answer 404 until the wallet exists.
+### ---------------------------------------------------------------------------------------------
+
+### [identity-service] Register the SENDER: user saved as PROVISIONING, token issued, wallet appears asynchronously (201)
 < {%
     const digits = String(Math.floor(Math.random() * 90000000) + 10000000);
     client.global.set("senderPhone", "+9725" + digits);
     client.global.set("senderLocalPhone", "05" + digits);
 %}
-POST http://localhost:8080/api/v1/auth/register
+POST http://localhost:8081/api/v1/auth/register
 Content-Type: application/json
 
 {
@@ -49,22 +57,20 @@ Content-Type: application/json
 }
 
 > {%
-    client.test("Sender registered (local 05 number normalized to E.164)", function() {
+    client.test("Sender registered as PROVISIONING (local 05 number normalized to E.164)", function() {
         client.assert(response.status === 201, "Expected HTTP 201");
         client.assert(response.body.phoneNumber === client.global.get("senderPhone"), "Expected the +972 form");
         client.assert(response.body.timeZone === "America/New_York", "Expected the requested time zone");
-        client.assert(response.body.currency === "ILS", "Expected an ILS wallet");
-        client.assert(parseFloat(response.body.balance) === 1000, "Expected the 1000.0000 initial credit");
+        client.assert(response.body.status === "PROVISIONING", "Expected PROVISIONING");
         client.assert(typeof response.body.token === "string" && response.body.token.length > 20, "Expected a JWT");
         client.assert(response.body.password === undefined && response.body.passwordHash === undefined, "No secrets in the response");
         client.global.set("senderToken", response.body.token);
         client.global.set("senderUserId", response.body.userId);
-        client.global.set("walletId", response.body.walletId);
     });
 %}
 
-### Register the same phone again (409 PHONE_ALREADY_REGISTERED, even in the other format)
-POST http://localhost:8080/api/v1/auth/register
+### [identity-service] Register the same phone again (409 PHONE_ALREADY_REGISTERED, even in the other format)
+POST http://localhost:8081/api/v1/auth/register
 Content-Type: application/json
 
 {
@@ -80,8 +86,8 @@ Content-Type: application/json
     });
 %}
 
-### Register with invalid input (400 naming each field, never echoing values)
-POST http://localhost:8080/api/v1/auth/register
+### [identity-service] Register with invalid input (400 naming each field, never echoing values)
+POST http://localhost:8081/api/v1/auth/register
 Content-Type: application/json
 
 {
@@ -98,12 +104,12 @@ Content-Type: application/json
     });
 %}
 
-### Register the TARGET user
+### [identity-service] Register the TARGET user
 < {%
     const digits = String(Math.floor(Math.random() * 90000000) + 10000000);
     client.global.set("targetPhone", "+9725" + digits);
 %}
-POST http://localhost:8080/api/v1/auth/register
+POST http://localhost:8081/api/v1/auth/register
 Content-Type: application/json
 
 {
@@ -116,13 +122,14 @@ Content-Type: application/json
     client.test("Target registered", function() {
         client.assert(response.status === 201, "Expected HTTP 201");
         client.assert(response.body.timeZone === "Asia/Jerusalem", "Expected the default time zone");
+        client.assert(response.body.status === "PROVISIONING", "Expected PROVISIONING");
         client.global.set("targetToken", response.body.token);
-        client.global.set("targetWalletId", response.body.walletId);
+        client.global.set("targetUserId", response.body.userId);
     });
 %}
 
-### Login (200 with a fresh token)
-POST http://localhost:8080/api/v1/auth/login
+### [identity-service] Login (200 with a fresh token)
+POST http://localhost:8081/api/v1/auth/login
 Content-Type: application/json
 
 {
@@ -139,8 +146,8 @@ Content-Type: application/json
     });
 %}
 
-### Login with a wrong password (401, identical to an unknown phone)
-POST http://localhost:8080/api/v1/auth/login
+### [identity-service] Login with a wrong password (401, identical to an unknown phone)
+POST http://localhost:8081/api/v1/auth/login
 Content-Type: application/json
 
 {
@@ -156,8 +163,8 @@ Content-Type: application/json
     });
 %}
 
-### Protected endpoint without a token (401 problem+json with errorCode and tid)
-GET http://localhost:8080/api/v1/users/me
+### [identity-service] Protected endpoint without a token (401 problem+json with errorCode and tid)
+GET http://localhost:8081/api/v1/users/me
 Accept: application/json
 
 > {%
@@ -168,8 +175,8 @@ Accept: application/json
     });
 %}
 
-### My profile
-GET http://localhost:8080/api/v1/users/me
+### [identity-service] My profile (status is PROVISIONING until the wallet side confirms, then ACTIVE)
+GET http://localhost:8081/api/v1/users/me
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -178,12 +185,13 @@ Accept: application/json
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(response.body.userId === client.global.get("senderUserId"), "Expected my user id");
         client.assert(response.body.phoneNumber === client.global.get("senderPhone"), "Expected my phone");
+        client.assert(["PROVISIONING", "ACTIVE"].includes(response.body.status), "Expected PROVISIONING or ACTIVE");
         client.assert(response.body.passwordHash === undefined, "No hash in the profile");
     });
 %}
 
-### Search a user by phone (200 with userId, fullName, phoneNumber only)
-GET http://localhost:8080/api/v1/users/search?phone={{targetPhone}}
+### [identity-service] Search a user by phone (200 with userId, fullName, phoneNumber only)
+GET http://localhost:8081/api/v1/users/search?phone={{targetPhone}}
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -195,8 +203,8 @@ Accept: application/json
     });
 %}
 
-### Search an unregistered phone (404 naming the phone number)
-GET http://localhost:8080/api/v1/users/search?phone=%2B972500000000
+### [identity-service] Search an unregistered phone (404 naming the phone number)
+GET http://localhost:8081/api/v1/users/search?phone=%2B972500000000
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -204,6 +212,54 @@ Accept: application/json
     client.test("Unknown phone", function() {
         client.assert(response.status === 404, "Expected HTTP 404");
         client.assert(response.body.detail === "User with phone number +972500000000 was not found.", "Expected the phone in the detail");
+    });
+%}
+
+### [core-service] Wallet endpoints without a token (401 problem+json)
+GET http://localhost:8080/api/v1/wallets/me
+Accept: application/json
+
+> {%
+    client.test("Token required on core-service too", function() {
+        client.assert(response.status === 401, "Expected HTTP 401");
+        client.assert(response.body.errorCode === "AUTHENTICATION_FAILED", "Expected AUTHENTICATION_FAILED");
+    });
+%}
+
+### [core-service] SENDER wallet: 404 until the Kafka saga provisioned it, then 200 (resend until 200, usually under 2 seconds)
+GET http://localhost:8080/api/v1/wallets/me
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Sender wallet provisioned with the 1000.0000 ILS onboarding credit", function() {
+        client.assert(response.status === 200, "Expected HTTP 200 (404 RESOURCE_NOT_FOUND means not provisioned yet: resend)");
+        client.assert(parseFloat(response.body.balance) === 1000, "Expected the 1000.0000 initial credit");
+        client.global.set("walletId", response.body.walletId);
+    });
+%}
+
+### [core-service] TARGET wallet (resend until 200); also records the wallet id used by later requests
+GET http://localhost:8080/api/v1/wallets/me
+Authorization: Bearer {{targetToken}}
+Accept: application/json
+
+> {%
+    client.test("Target wallet provisioned", function() {
+        client.assert(response.status === 200, "Expected HTTP 200 (resend until provisioned)");
+        client.global.set("targetWalletId", response.body.walletId);
+    });
+%}
+
+### [identity-service] The saga is closed: the user is ACTIVE once WalletProvisionedEvent was consumed (resend until ACTIVE)
+GET http://localhost:8081/api/v1/users/me
+Authorization: Bearer {{senderToken}}
+Accept: application/json
+
+> {%
+    client.test("Sender is ACTIVE", function() {
+        client.assert(response.status === 200, "Expected HTTP 200");
+        client.assert(response.body.status === "ACTIVE", "Expected ACTIVE (resend: the wallet event may still be in flight)");
     });
 %}
 
@@ -404,7 +460,7 @@ Accept: application/json
     });
 %}
 
-### Removed endpoints: wallets are created only by registration (404)
+### Removed endpoints: wallets are created only by the provisioning saga (404)
 POST http://localhost:8080/api/v1/wallets
 Authorization: Bearer {{senderToken}}
 Content-Type: application/json
@@ -423,7 +479,7 @@ Content-Type: application/json
 ### Transaction history (paginated, newest first, only the caller's own wallet)
 ### ---------------------------------------------------------------------------------------------
 
-### History of the sender: transfers are OUTGOING, the registration credit is SYSTEM_CREDIT without a counterparty
+### History of the sender: transfers are OUTGOING, the onboarding credit is SYSTEM_CREDIT without a counterparty
 GET http://localhost:8080/api/v1/transactions?page=0&size=20
 Authorization: Bearer {{senderToken}}
 Accept: application/json
@@ -472,7 +528,7 @@ Accept: application/json
     });
 %}
 
-### History of credits only (type=DEPOSIT shows the registration credit as SYSTEM_CREDIT)
+### History of credits only (type=DEPOSIT shows the onboarding credit as SYSTEM_CREDIT)
 GET http://localhost:8080/api/v1/transactions?type=DEPOSIT
 Authorization: Bearer {{senderToken}}
 Accept: application/json

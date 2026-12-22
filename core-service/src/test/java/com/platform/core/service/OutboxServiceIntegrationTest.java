@@ -48,11 +48,11 @@ class OutboxServiceIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String status(UUID id) {
-        return jdbc.queryForObject("SELECT status FROM outbox_events WHERE event_id = ?", String.class, id);
+        return jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE event_id = ?", String.class, id);
     }
 
     private int retryCount(UUID id) {
-        return jdbc.queryForObject("SELECT retry_count FROM outbox_events WHERE event_id = ?", Integer.class, id);
+        return jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE event_id = ?", Integer.class, id);
     }
 
     @Test
@@ -123,7 +123,7 @@ class OutboxServiceIntegrationTest extends AbstractIntegrationTest {
         assertThat(ids(outbox.claimBatch())).contains(id);
         assertThat(outbox.claimBatch()).isEmpty();
 
-        jdbc.update("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE event_id = ?", id);
+        jdbc.update("UPDATE wallet.outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE event_id = ?", id);
 
         assertThat(ids(outbox.claimBatch())).containsExactly(id);
     }
@@ -136,9 +136,9 @@ class OutboxServiceIntegrationTest extends AbstractIntegrationTest {
         assertThat(outbox.markPublished(id)).isTrue();
 
         assertThat(status(id)).isEqualTo("PUBLISHED");
-        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL AND locked_until IS NULL FROM outbox_events "
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL AND locked_until IS NULL FROM wallet.outbox_events "
                 + "WHERE event_id = ?", Boolean.class, id)).isTrue();
-        jdbc.update("UPDATE outbox_events SET created_at = NOW() - INTERVAL '1 hour' WHERE event_id = ?", id);
+        jdbc.update("UPDATE wallet.outbox_events SET created_at = NOW() - INTERVAL '1 hour' WHERE event_id = ?", id);
         assertThat(outbox.claimBatch()).isEmpty();
         assertThat(outbox.markPublished(id)).isFalse();
     }
@@ -164,13 +164,13 @@ class OutboxServiceIntegrationTest extends AbstractIntegrationTest {
     @Test
     void eventBecomesDeadAfterTheMaximumNumberOfRetries() {
         UUID id = event(10);
-        jdbc.update("UPDATE outbox_events SET retry_count = 9 WHERE event_id = ?", id);
+        jdbc.update("UPDATE wallet.outbox_events SET retry_count = 9 WHERE event_id = ?", id);
 
         assertThat(outbox.recordFailure(id)).isEqualTo(OutboxStatus.DEAD);
 
         assertThat(status(id)).isEqualTo("DEAD");
         assertThat(retryCount(id)).isEqualTo(10);
-        jdbc.update("UPDATE outbox_events SET locked_until = NULL WHERE event_id = ?", id);
+        jdbc.update("UPDATE wallet.outbox_events SET locked_until = NULL WHERE event_id = ?", id);
         assertThat(outbox.claimBatch()).isEmpty();
         assertThat(outbox.markPublished(id)).isFalse();
     }

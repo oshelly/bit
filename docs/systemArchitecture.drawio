@@ -1,0 +1,36 @@
+<mxfile host="app.diagrams.net" version="24.7.17" type="device">
+  <diagram id="ms-hld" name="Microservices Architecture">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="cl" value="Client / Mobile App | HTTPS TLS 1.3 (TBD) | Authorization: Bearer JWT (HS256)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="330" y="20" width="480" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="svcA" value="Users &amp; Auth Service (Port 8081)&#xa;POST /api/v1/auth/register (PROVISIONING)&#xa;POST /api/v1/auth/login (Issues JWT)&#xa;GET /api/v1/users/me &amp; /search | LifecycleConsumer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="110" width="450" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="svcB" value="Wallet &amp; Ledger Service (Port 8080)&#xa;GET /api/v1/wallets/me | POST /api/v1/transfers (by Phone)&#xa;POST /api/v1/payment-requests &amp; /accept | /reject&#xa;GET /api/v1/transactions | UserEventsConsumer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="570" y="110" width="520" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="dbA" value="PostgreSQL — Schema: auth_users (Database-per-Service)&#xa;users (status: PROVISIONING | ACTIVE)&#xa;outbox_events (Single ACID Commit)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="85" y="250" width="400" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="dbB" value="PostgreSQL — Schema: wallet (No Cross-Schema FKs)&#xa;Read Model: wallet.user_directory&#xa;ACID Locks: wallets, payment_requests, transactions, ledger_entries + outbox_events" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="570" y="245" width="520" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="mq" value="Apache Kafka 4.0 (Event Backbone &amp; Saga Choreography)&#xa;Users Events (UserRegistered) | Wallet Lifecycle Events (WalletProvisioned) | Settlement + DLT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="220" y="400" width="700" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="cl" target="svcA"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="cl" target="svcB"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="ACID" edge="1" parent="1" source="svcA" target="dbA"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="ACID" edge="1" parent="1" source="svcB" target="dbB"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="Outbox" edge="1" parent="1" source="dbA" target="mq"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="Outbox" edge="1" parent="1" source="dbB" target="mq"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="WalletProvisioned" edge="1" parent="1" source="mq" target="svcA"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="UserRegistered &amp; Settlement" edge="1" parent="1" source="mq" target="svcB"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

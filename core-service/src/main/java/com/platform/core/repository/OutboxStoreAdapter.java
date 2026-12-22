@@ -21,13 +21,13 @@ public class OutboxStoreAdapter implements OutboxStore {
     /** One statement: lock the claimable rows with SKIP LOCKED, then lease them. The CTE is materialized on purpose. */
     private static final String CLAIM_SQL = """
             WITH candidates AS MATERIALIZED (
-                SELECT event_id FROM outbox_events
+                SELECT event_id FROM wallet.outbox_events
                 WHERE status = 'PENDING' AND (locked_until IS NULL OR locked_until < NOW())
                 ORDER BY created_at
                 LIMIT ?
                 FOR UPDATE SKIP LOCKED
             )
-            UPDATE outbox_events o
+            UPDATE wallet.outbox_events o
             SET locked_until = NOW() + make_interval(secs => ?)
             FROM candidates c
             WHERE o.event_id = c.event_id
@@ -44,7 +44,7 @@ public class OutboxStoreAdapter implements OutboxStore {
     @Override
     public void append(OutboxEvent event) {
         jdbc.update(
-                "INSERT INTO outbox_events (event_id, aggregate_id, transaction_id, event_type, payload, tid) "
+                "INSERT INTO wallet.outbox_events (event_id, aggregate_id, transaction_id, event_type, payload, tid) "
                         + "VALUES (?, ?, ?, ?, ?::jsonb, ?)",
                 event.eventId(), event.aggregateId(), event.transactionId(), event.eventType(), event.payload(),
                 event.tid());
@@ -64,7 +64,7 @@ public class OutboxStoreAdapter implements OutboxStore {
 
     @Override
     public boolean markPublished(UUID eventId) {
-        return jdbc.update("UPDATE outbox_events SET status = 'PUBLISHED', published_at = NOW(), locked_until = NULL "
+        return jdbc.update("UPDATE wallet.outbox_events SET status = 'PUBLISHED', published_at = NOW(), locked_until = NULL "
                 + "WHERE event_id = ? AND status = 'PENDING'", eventId) == 1;
     }
 
@@ -72,7 +72,7 @@ public class OutboxStoreAdapter implements OutboxStore {
     public OutboxStatus recordFailure(UUID eventId, OutboxRetryPolicy policy) {
         record Current(OutboxStatus status, int retryCount) {
         }
-        List<Current> rows = jdbc.query("SELECT status, retry_count FROM outbox_events WHERE event_id = ? FOR UPDATE",
+        List<Current> rows = jdbc.query("SELECT status, retry_count FROM wallet.outbox_events WHERE event_id = ? FOR UPDATE",
                 (rs, n) -> new Current(OutboxStatus.valueOf(rs.getString("status")), rs.getInt("retry_count")), eventId);
         if (rows.isEmpty()) {
             throw new ResourceNotFoundException();
@@ -83,11 +83,11 @@ public class OutboxStoreAdapter implements OutboxStore {
         }
         int failures = current.retryCount() + 1;
         if (policy.isExhausted(failures)) {
-            jdbc.update("UPDATE outbox_events SET status = 'DEAD', retry_count = ?, locked_until = NULL WHERE event_id = ?",
+            jdbc.update("UPDATE wallet.outbox_events SET status = 'DEAD', retry_count = ?, locked_until = NULL WHERE event_id = ?",
                     failures, eventId);
             return OutboxStatus.DEAD;
         }
-        jdbc.update("UPDATE outbox_events SET retry_count = ?, locked_until = NOW() + make_interval(secs => ?) "
+        jdbc.update("UPDATE wallet.outbox_events SET retry_count = ?, locked_until = NOW() + make_interval(secs => ?) "
                         + "WHERE event_id = ?",
                 failures, policy.backoffAfter(failures).toMillis() / 1000.0, eventId);
         return OutboxStatus.PENDING;
@@ -95,7 +95,7 @@ public class OutboxStoreAdapter implements OutboxStore {
 
     @Override
     public long countPending() {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING'", Long.class);
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE status = 'PENDING'", Long.class);
         return count == null ? 0 : count;
     }
 }

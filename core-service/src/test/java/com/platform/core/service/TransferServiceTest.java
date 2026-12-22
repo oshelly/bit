@@ -5,7 +5,7 @@ import com.platform.core.domain.Money;
 import com.platform.core.domain.OutboxEvent;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.Transaction;
-import com.platform.core.domain.User;
+import com.platform.core.domain.UserDirectoryEntry;
 import com.platform.core.domain.Wallet;
 import com.platform.core.domain.WalletType;
 import com.platform.core.domain.exception.BusinessRuleException;
@@ -17,7 +17,7 @@ import com.platform.core.domain.exception.ResourceNotFoundException;
 import com.platform.core.domain.port.LedgerStore;
 import com.platform.core.domain.port.OutboxStore;
 import com.platform.core.domain.port.TransactionStore;
-import com.platform.core.domain.port.UserStore;
+import com.platform.core.domain.port.UserDirectoryStore;
 import com.platform.core.domain.port.WalletStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,22 +47,22 @@ class TransferServiceTest {
     private static final String SENDER_PHONE = "+972501111111";
     private static final String RECIPIENT_PHONE = "+972502222222";
 
-    private final UserStore users = mock(UserStore.class);
+    private final UserDirectoryStore users = mock(UserDirectoryStore.class);
     private final WalletStore wallets = mock(WalletStore.class);
     private final TransactionStore transactions = mock(TransactionStore.class);
     private final LedgerStore ledger = mock(LedgerStore.class);
     private final OutboxStore outbox = mock(OutboxStore.class);
 
-    private User senderUser;
-    private User recipientUser;
+    private UserDirectoryEntry senderUser;
+    private UserDirectoryEntry recipientUser;
     private Wallet senderWallet;
     private Wallet recipientWallet;
     private TransferService service;
 
     @BeforeEach
     void setUp() {
-        senderUser = User.newUser(PhoneNumber.of(SENDER_PHONE), "Sender", "hash", ZoneId.of("Asia/Jerusalem"));
-        recipientUser = User.newUser(PhoneNumber.of(RECIPIENT_PHONE), "Recipient", "hash", ZoneId.of("Asia/Jerusalem"));
+        senderUser = directoryEntry(SENDER_PHONE, "Sender");
+        recipientUser = directoryEntry(RECIPIENT_PHONE, "Recipient");
         senderWallet = Wallet.newCustomerWallet(senderUser.userId()).credit(Money.ils("100"));
         recipientWallet = Wallet.newCustomerWallet(recipientUser.userId());
 
@@ -216,7 +216,10 @@ class TransferServiceTest {
     void senderWithoutAWalletIs404() {
         when(wallets.findByUserId(senderUser.userId())).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> send(RECIPIENT_PHONE, "5", "k-12")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> send(RECIPIENT_PHONE, "5", "k-12"))
+                .isInstanceOfSatisfying(ResourceNotFoundException.class, e -> assertThat(e.detail())
+                        .isEqualTo("Wallet of user " + senderUser.userId() + " was not found."));
+        verify(transactions, never()).insertIfAbsent(any());
     }
 
     @Test
@@ -227,5 +230,10 @@ class TransferServiceTest {
         assertThatThrownBy(() -> service.transfer(someoneElse, RECIPIENT_PHONE, Money.ils("5"), "k-13"))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(wallets, never()).findAllByIdForUpdate(any());
+    }
+
+    private static UserDirectoryEntry directoryEntry(String phone, String name) {
+        return new UserDirectoryEntry(UUID.randomUUID(), PhoneNumber.of(phone), name, ZoneId.of("Asia/Jerusalem"),
+                java.time.Instant.now());
     }
 }

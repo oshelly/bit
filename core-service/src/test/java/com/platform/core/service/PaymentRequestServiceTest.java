@@ -9,7 +9,7 @@ import com.platform.core.domain.PaymentRequestStatus;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.RequestHash;
 import com.platform.core.domain.Transaction;
-import com.platform.core.domain.User;
+import com.platform.core.domain.UserDirectoryEntry;
 import com.platform.core.domain.Wallet;
 import com.platform.core.domain.WalletType;
 import com.platform.core.domain.exception.BusinessRuleException;
@@ -23,7 +23,7 @@ import com.platform.core.domain.port.LedgerStore;
 import com.platform.core.domain.port.OutboxStore;
 import com.platform.core.domain.port.PaymentRequestStore;
 import com.platform.core.domain.port.TransactionStore;
-import com.platform.core.domain.port.UserStore;
+import com.platform.core.domain.port.UserDirectoryStore;
 import com.platform.core.domain.port.WalletStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,23 +56,23 @@ class PaymentRequestServiceTest {
     private static final String REQUESTER_PHONE = "+972501111111";
     private static final String PAYER_PHONE = "+972502222222";
 
-    private final UserStore users = mock(UserStore.class);
+    private final UserDirectoryStore users = mock(UserDirectoryStore.class);
     private final WalletStore wallets = mock(WalletStore.class);
     private final PaymentRequestStore requests = mock(PaymentRequestStore.class);
     private final TransactionStore transactions = mock(TransactionStore.class);
     private final LedgerStore ledger = mock(LedgerStore.class);
     private final OutboxStore outbox = mock(OutboxStore.class);
 
-    private User requester;
-    private User payer;
+    private UserDirectoryEntry requester;
+    private UserDirectoryEntry payer;
     private Wallet requesterWallet;
     private Wallet payerWallet;
     private PaymentRequestService service;
 
     @BeforeEach
     void setUp() {
-        requester = User.newUser(PhoneNumber.of(REQUESTER_PHONE), "Requester", "hash", ZoneId.of("Asia/Jerusalem"));
-        payer = User.newUser(PhoneNumber.of(PAYER_PHONE), "Payer", "hash", ZoneId.of("Asia/Jerusalem"));
+        requester = directoryEntry(REQUESTER_PHONE, "Requester");
+        payer = directoryEntry(PAYER_PHONE, "Payer");
         requesterWallet = Wallet.newCustomerWallet(requester.userId());
         payerWallet = Wallet.newCustomerWallet(payer.userId()).credit(Money.ils("100"));
 
@@ -137,6 +137,16 @@ class PaymentRequestServiceTest {
         assertThat(created.note()).isEqualTo("lunch");
         verify(requests).insertIfAbsent(created);
         verify(transactions, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void createBeforeTheRequestersWalletIsProvisionedIs404NamingTheUserAndStoresNothing() {
+        when(wallets.findByUserId(requester.userId())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(requester.userId(), PAYER_PHONE, Money.ils("5"), null, "k"))
+                .isInstanceOfSatisfying(ResourceNotFoundException.class,
+                        e -> assertThat(e.detail()).isEqualTo("Wallet of user " + requester.userId() + " was not found."));
+        verify(requests, never()).insertIfAbsent(any());
     }
 
     @Test
@@ -373,5 +383,10 @@ class PaymentRequestServiceTest {
         assertThatThrownBy(() -> service.list(caller, null, null, 0, 0)).isInstanceOf(InvalidRequestException.class);
         assertThatThrownBy(() -> service.list(caller, null, null, 0, 101)).isInstanceOf(InvalidRequestException.class);
         verify(requests, never()).findPage(any(), any(), any(), anyInt(), anyInt());
+    }
+
+    private static UserDirectoryEntry directoryEntry(String phone, String name) {
+        return new UserDirectoryEntry(UUID.randomUUID(), PhoneNumber.of(phone), name, ZoneId.of("Asia/Jerusalem"),
+                java.time.Instant.now());
     }
 }

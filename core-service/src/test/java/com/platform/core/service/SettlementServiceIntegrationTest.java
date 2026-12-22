@@ -36,7 +36,7 @@ class SettlementServiceIntegrationTest extends AbstractTransferIntegrationTest {
     private MeterRegistry meters;
 
     private String status(String txId) {
-        return jdbc.queryForObject("SELECT status FROM transactions WHERE transaction_id = ?::uuid", String.class, txId);
+        return jdbc.queryForObject("SELECT status FROM wallet.transactions WHERE transaction_id = ?::uuid", String.class, txId);
     }
 
     private String txId(org.springframework.http.ResponseEntity<com.fasterxml.jackson.databind.JsonNode> response) {
@@ -44,7 +44,7 @@ class SettlementServiceIntegrationTest extends AbstractTransferIntegrationTest {
     }
 
     private int reversalCount(String originalTxId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE reverses_transaction_id = ?::uuid",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM wallet.transactions WHERE reverses_transaction_id = ?::uuid",
                 Integer.class, originalTxId);
     }
 
@@ -77,21 +77,21 @@ class SettlementServiceIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(settlement.settle(UUID.fromString(tx))).isEqualTo(SettlementOutcome.REVERSED);
 
         assertThat(status(tx)).isEqualTo("FAILED");
-        assertThat(jdbc.queryForObject("SELECT failure_reason FROM transactions WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT failure_reason FROM wallet.transactions WHERE transaction_id = ?::uuid",
                 String.class, tx)).isEqualTo("SETTLEMENT_REJECTED");
         assertThat(reversalCount(tx)).isEqualTo(1);
         String reversalId = jdbc.queryForObject(
-                "SELECT transaction_id::text FROM transactions WHERE reverses_transaction_id = ?::uuid", String.class, tx);
+                "SELECT transaction_id::text FROM wallet.transactions WHERE reverses_transaction_id = ?::uuid", String.class, tx);
         assertThat(status(reversalId)).isEqualTo("COMPLETED");
-        assertThat(jdbc.queryForObject("SELECT transaction_type FROM transactions WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT transaction_type FROM wallet.transactions WHERE transaction_id = ?::uuid",
                 String.class, reversalId)).isEqualTo("REVERSAL");
         assertThat(balanceOf(source)).isEqualByComparingTo("100");
         assertThat(balanceOf(target)).isEqualByComparingTo("0");
         assertThat(ledgerSumOf(source)).isEqualByComparingTo(balanceOf(source));
         assertThat(ledgerSumOf(target)).isEqualByComparingTo(balanceOf(target));
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM wallet.ledger_entries WHERE transaction_id = ?::uuid",
                 BigDecimal.class, reversalId)).isEqualByComparingTo("0");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE transaction_id = ?::uuid",
                 Integer.class, reversalId)).isEqualTo(2);
         // The daily limit is intentionally NOT refunded.
     }

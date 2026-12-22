@@ -67,7 +67,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
 
         List<Map<String, Object>> entries = jdbc.queryForList(
                 "SELECT l.entry_type, l.amount, l.wallet_id, l.balance_after, w.wallet_type "
-                        + "FROM ledger_entries l JOIN wallets w ON w.wallet_id = l.wallet_id "
+                        + "FROM wallet.ledger_entries l JOIN wallet.wallets w ON w.wallet_id = l.wallet_id "
                         + "WHERE l.transaction_id = ? ORDER BY l.entry_type", txId);
 
         assertThat(entries).hasSize(2);
@@ -88,7 +88,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         UUID txId = credit(wallet, "5", UUID.randomUUID().toString()).transaction().transactionId();
 
         UUID actualFunding = jdbc.queryForObject(
-                "SELECT source_wallet_id FROM transactions WHERE transaction_id = ?", UUID.class, txId);
+                "SELECT source_wallet_id FROM wallet.transactions WHERE transaction_id = ?", UUID.class, txId);
 
         assertThat(actualFunding).isEqualTo(FundingWallets.walletIdFor(wallet));
     }
@@ -99,7 +99,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         UUID txId = credit(wallet, "7", UUID.randomUUID().toString()).transaction().transactionId();
 
         List<Map<String, Object>> events = jdbc.queryForList(
-                "SELECT event_type, status, aggregate_id FROM outbox_events WHERE transaction_id = ?", txId);
+                "SELECT event_type, status, aggregate_id FROM wallet.outbox_events WHERE transaction_id = ?", txId);
 
         assertThat(events).hasSize(1);
         assertThat(events.get(0).get("event_type")).isEqualTo("DEPOSIT_CREATED");
@@ -132,8 +132,8 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         assertThat(second.replayed()).isTrue();
         assertThat(second.transaction().transactionId()).isEqualTo(first.transaction().transactionId());
         assertThat(balanceOf(wallet)).isEqualByComparingTo("25");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE wallet_id = ?", Integer.class, wallet)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, wallet)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE wallet_id = ?", Integer.class, wallet)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE aggregate_id = ?", Integer.class, wallet)).isEqualTo(1);
     }
 
     @Test
@@ -187,7 +187,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
 
         assertThat(balanceOf(wallet)).isEqualByComparingTo("240");
         assertThat(ledgerSumOf(wallet)).isEqualByComparingTo("240");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE wallet_id = ?", Integer.class, wallet))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE wallet_id = ?", Integer.class, wallet))
                 .isEqualTo(threads);
     }
 
@@ -212,9 +212,9 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         runConcurrently(12, () -> credit(wallet, "3.3333", UUID.randomUUID().toString()));
 
         assertThat(balanceOf(wallet)).isEqualByComparingTo(ledgerSumOf(wallet));
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM wallets", BigDecimal.class))
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM wallet.wallets", BigDecimal.class))
                 .isEqualByComparingTo("0");
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM ledger_entries", BigDecimal.class))
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM wallet.ledger_entries", BigDecimal.class))
                 .isEqualByComparingTo("0");
         // The shared funding shard may carry raw ledger rows inserted by schema tests, so compare its drift, not its absolute state.
         assertThat(fundingDrift(FundingWallets.walletIdFor(wallet))).isEqualByComparingTo(driftBefore);

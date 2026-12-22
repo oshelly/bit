@@ -68,7 +68,9 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
     @BeforeEach
     void consumerIsAssignedAndOutboxIsIsolated() throws Exception {
         for (MessageListenerContainer container : registry.getListenerContainers()) {
-            ContainerTestUtils.waitForAssignment(container, 6);
+            if (container.isRunning()) { // the provisioning consumer is disabled in these tests
+                ContainerTestUtils.waitForAssignment(container, 6);
+            }
         }
         com.platform.core.OutboxFixture.neutralizeExistingPendingEvents(jdbc);
     }
@@ -78,7 +80,7 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
     }
 
     private String status(String txId) {
-        return jdbc.queryForObject("SELECT status FROM transactions WHERE transaction_id = ?::uuid", String.class, txId);
+        return jdbc.queryForObject("SELECT status FROM wallet.transactions WHERE transaction_id = ?::uuid", String.class, txId);
     }
 
     private void awaitStatus(String txId, String expected) {
@@ -91,12 +93,12 @@ class SettlementConsumerIntegrationTest extends AbstractTransferIntegrationTest 
     }
 
     private int reversalCount(String originalTxId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE reverses_transaction_id = ?::uuid",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM wallet.transactions WHERE reverses_transaction_id = ?::uuid",
                 Integer.class, originalTxId);
     }
 
     private int ledgerRows(String txId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entries WHERE transaction_id = ?::uuid", Integer.class, txId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE transaction_id = ?::uuid", Integer.class, txId);
     }
 
     /** Re-sends an already published event to the topic: same key, payload, and event-id header. */
