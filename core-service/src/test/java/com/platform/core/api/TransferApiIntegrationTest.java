@@ -42,7 +42,7 @@ class TransferApiIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(entries).hasSize(2);
         assertThat(entries.stream().map(e -> (BigDecimal) e.get("amount")).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .isEqualByComparingTo("0");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE transaction_id = ?::uuid "
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid "
                 + "AND event_type = 'TRANSFER_CREATED'", Integer.class, txId)).isEqualTo(1);
         assertThat(counter("payments.transactions.total", "flow", "P2P_TRANSFER", "currency", "ILS", "outcome", "SUCCESS"))
                 .isEqualTo(success + 1);

@@ -20,6 +20,7 @@
         <module>logs-observability</module>
         <module>core-service</module>
         <module>identity-service</module>
+        <module>history-service</module>
     </modules>
 
     <properties>
@@ -56,6 +57,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
+                    <!-- One reused JVM, never parallel: Testcontainers and the JaCoCo agent are memory hungry on Windows. -->
+                    <forkCount>1</forkCount>
+                    <reuseForks>true</reuseForks>
                     <systemPropertyVariables>
                         <api.version>1.41</api.version>
                     </systemPropertyVariables>

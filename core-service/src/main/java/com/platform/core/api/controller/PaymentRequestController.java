@@ -87,7 +87,8 @@ public class PaymentRequestController {
                     example = "0c9b8a76-5d4e-4f32-a1b0-9e8d7c6b5a43")
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreatePaymentRequestRequest request) {
-        String currency = request.currency() == null || request.currency().isBlank() ? Money.ILS : request.currency();
+        boolean isCurrencyOmitted = request.currency() == null || request.currency().isBlank();
+        String currency = isCurrencyOmitted ? Money.ILS : request.currency();
         PaymentRequestResult result = service.create(CurrentUser.id(jwt), request.payerPhoneNumber(),
                 Money.of(request.amount(), currency), request.note(), idempotencyKey);
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)

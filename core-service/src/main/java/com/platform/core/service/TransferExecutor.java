@@ -37,12 +37,15 @@ class TransferExecutor {
     private final TransactionStore transactions;
     private final LedgerStore ledger;
     private final OutboxStore outbox;
+    private final HistoryEventPublisher history;
 
-    TransferExecutor(WalletStore wallets, TransactionStore transactions, LedgerStore ledger, OutboxStore outbox) {
+    TransferExecutor(WalletStore wallets, TransactionStore transactions, LedgerStore ledger, OutboxStore outbox,
+                     HistoryEventPublisher history) {
         this.wallets = wallets;
         this.transactions = transactions;
         this.ledger = ledger;
         this.outbox = outbox;
+        this.history = history;
     }
 
     /** A stored transaction answers a retry only when its request hash matches; otherwise the key was reused. */
@@ -94,6 +97,7 @@ class TransferExecutor {
                                 + "\",\"targetWalletId\":\"" + targetId + "\",\"amount\":\""
                                 + amount.amount().toPlainString() + "\",\"currency\":\"" + amount.currency() + "\"}",
                         LogContext.getTid()));
+                history.publish(pending);
             }
         }
         return new TransferResult(pending, false);
@@ -107,7 +111,7 @@ class TransferExecutor {
     }
 
     private static Wallet find(List<Wallet> locked, UUID walletId) {
-        return locked.stream().filter(w -> w.walletId().equals(walletId)).findFirst()
+        return locked.stream().filter(lockedWallet -> lockedWallet.walletId().equals(walletId)).findFirst()
                 .orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
     }
 }

@@ -21,6 +21,7 @@ public class KafkaConfig {
     public static final String USER_EVENTS_TOPIC = "identity.users.events";
     public static final String USER_EVENTS_DLT_TOPIC = "identity.users.events.dlt";
     public static final String WALLET_LIFECYCLE_TOPIC = "wallet.lifecycle.events";
+    public static final String TRANSACTION_LIFECYCLE_TOPIC = "transactions.lifecycle.events";
 
     @Bean
     public org.apache.kafka.clients.admin.NewTopic settlementTopic() {
@@ -47,6 +48,12 @@ public class KafkaConfig {
     @Bean
     public org.apache.kafka.clients.admin.NewTopic walletLifecycleTopic() {
         return org.springframework.kafka.config.TopicBuilder.name(WALLET_LIFECYCLE_TOPIC).partitions(6).replicas(1).build();
+    }
+
+    /** History read-model events, keyed by owner wallet id; consumed (and dead-lettered) by history-service. */
+    @Bean
+    public org.apache.kafka.clients.admin.NewTopic transactionLifecycleTopic() {
+        return org.springframework.kafka.config.TopicBuilder.name(TRANSACTION_LIFECYCLE_TOPIC).partitions(6).replicas(1).build();
     }
 
     /** A failed user event is dead-lettered on its own topic; everything else uses the settlement dead-letter topic. */

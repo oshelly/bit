@@ -84,6 +84,7 @@ management:
 platform:
   outbox:
     lifecycle-topic: wallet.lifecycle.events
+    history-topic: transactions.lifecycle.events
     sweeper:
       enabled: true
   settlement:

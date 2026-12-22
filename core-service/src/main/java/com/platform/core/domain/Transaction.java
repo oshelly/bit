@@ -42,4 +42,10 @@ public record Transaction(
                 "reversal:" + original.transactionId(), RequestHash.reversal(original.transactionId()), null,
                 original.transactionId(), Instant.now());
     }
+
+    /** A copy in the given settlement state (the stored row is changed by the store; this is the announced snapshot). */
+    public Transaction withStatus(TransactionStatus newStatus, String newFailureReason) {
+        return new Transaction(transactionId, type, newStatus, initiatorWalletId, sourceWalletId, targetWalletId, amount,
+                idempotencyKey, requestHash, newFailureReason, reversesTransactionId, createdAt);
+    }
 }

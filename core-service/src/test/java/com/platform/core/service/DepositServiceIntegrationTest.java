@@ -99,7 +99,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         UUID txId = credit(wallet, "7", UUID.randomUUID().toString()).transaction().transactionId();
 
         List<Map<String, Object>> events = jdbc.queryForList(
-                "SELECT event_type, status, aggregate_id FROM wallet.outbox_events WHERE transaction_id = ?", txId);
+                "SELECT event_type, status, aggregate_id FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?", txId);
 
         assertThat(events).hasSize(1);
         assertThat(events.get(0).get("event_type")).isEqualTo("DEPOSIT_CREATED");
@@ -133,7 +133,7 @@ class DepositServiceIntegrationTest extends AbstractApiIntegrationTest {
         assertThat(second.transaction().transactionId()).isEqualTo(first.transaction().transactionId());
         assertThat(balanceOf(wallet)).isEqualByComparingTo("25");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE wallet_id = ?", Integer.class, wallet)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE aggregate_id = ?", Integer.class, wallet)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND aggregate_id = ?", Integer.class, wallet)).isEqualTo(1);
     }
 
     @Test

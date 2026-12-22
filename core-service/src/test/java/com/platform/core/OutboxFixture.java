@@ -20,6 +20,11 @@ public final class OutboxFixture {
         jdbc.update("UPDATE wallet.outbox_events SET status = 'DEAD' WHERE status = 'PENDING'");
     }
 
+    /** Sets aside the history read-model events so a relay test only sees the ledger event it is about. */
+    public static void neutralizeHistoryEvents(JdbcTemplate jdbc) {
+        jdbc.update("UPDATE wallet.outbox_events SET status = 'DEAD' WHERE status = 'PENDING' AND event_type = 'TRANSACTION_HISTORY_UPSERT'");
+    }
+
     public static UUID insertEvent(JdbcTemplate jdbc, Instant createdAt) {
         UUID wallet = UUID.randomUUID();
         UUID owner = UserFixture.insertUser(jdbc);

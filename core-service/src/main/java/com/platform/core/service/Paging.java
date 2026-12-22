@@ -14,7 +14,8 @@ final class Paging {
         if (page < 0) {
             throw InvalidRequestException.field("page", "must be 0 or greater");
         }
-        if (size < 1 || size > MAX_SIZE) {
+        boolean isSizeOutOfRange = size < 1 || size > MAX_SIZE;
+        if (isSizeOutOfRange) {
             throw InvalidRequestException.field("size", "must be between 1 and " + MAX_SIZE);
         }
     }

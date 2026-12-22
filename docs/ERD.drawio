@@ -1,46 +1,56 @@
 <mxfile host="app.diagrams.net" version="24.7.17" type="device">
-  <diagram id="ms-erd" name="Database-per-Service ERD">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
+  <diagram id="ms-erd" name="3-Schemas Database-per-Service ERD">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="850">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
+        <mxCell id="laneA" value="&lt;b&gt;Schema: users_auth (Users &amp;amp; Auth Service)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;startSize=28;" vertex="1" parent="1">
+          <mxGeometry x="20" y="20" width="270" height="440" as="geometry"/>
+        </mxCell>
+        <mxCell id="iu" value="&lt;b&gt;users&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; user_id : UUID&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; phone_number : VARCHAR(20)&lt;br&gt;full_name, password_hash, time_zone&lt;br&gt;status : PROVISIONING | ACTIVE&lt;br&gt;created_at, activated_at" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="laneA">
+          <mxGeometry x="15" y="45" width="240" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="io" value="&lt;b&gt;outbox_events&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; event_id : UUID&lt;br&gt;aggregate_id, event_type&lt;br&gt;payload : JSONB&lt;br&gt;status, locked_until, retry_count" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="laneA">
+          <mxGeometry x="15" y="220" width="240" height="135" as="geometry"/>
+        </mxCell>
 
-          <mxGeometry x="30" y="20" width="320" height="440" as="geometry"/>
+        <mxCell id="laneB" value="&lt;b&gt;Schema: wallet (Write &amp;amp; Ledger — Zero Cross-Schema FKs)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;startSize=28;" vertex="1" parent="1">
+          <mxGeometry x="315" y="20" width="650" height="440" as="geometry"/>
         </mxCell>
-        <mxCell id="iu" value="&lt;b&gt;users&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; user_id : UUID&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; phone_number : VARCHAR(20)&lt;br&gt;full_name : VARCHAR(120)&lt;br&gt;password_hash : VARCHAR(255)&lt;br&gt;time_zone : VARCHAR(64)&lt;br&gt;status : PROVISIONING | ACTIVE&lt;br&gt;created_at, activated_at : TIMESTAMPTZ" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="sA">
-          <mxGeometry x="20" y="45" width="280" height="160" as="geometry"/>
+        <mxCell id="ud" value="&lt;b&gt;user_directory&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; user_id : UUID&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; phone_number&lt;br&gt;full_name, time_zone" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="laneB">
+          <mxGeometry x="15" y="45" width="180" height="110" as="geometry"/>
         </mxCell>
-        <mxCell id="io" value="&lt;b&gt;outbox_events&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; event_id : UUID&lt;br&gt;aggregate_id : UUID (user_id)&lt;br&gt;event_type : UserRegisteredEvent&lt;br&gt;payload : JSONB&lt;br&gt;status : PENDING | PUBLISHED | DEAD&lt;br&gt;locked_until, retry_count, tid" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="sA">
-          <mxGeometry x="20" y="235" width="280" height="150" as="geometry"/>
+        <mxCell id="ww" value="&lt;b&gt;wallets&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; wallet_id : UUID&lt;br&gt;&lt;b&gt;FK,UQ&lt;/b&gt; user_id&lt;br&gt;currency ['ILS'], balance [&amp;gt;=0]" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="laneB">
+          <mxGeometry x="220" y="45" width="195" height="110" as="geometry"/>
         </mxCell>
-        <mxCell id="sB" value="&lt;b&gt;Schema: wallet (Wallet &amp;amp; Ledger Service — Zero Cross-Schema FKs)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;startSize=28;" vertex="1" parent="1">
-          <mxGeometry x="390" y="20" width="740" height="440" as="geometry"/>
+        <mxCell id="wle" value="&lt;b&gt;ledger_entries&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; entry_id : BIGINT&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; transaction_id, wallet_id&lt;br&gt;DEBIT|CREDIT [Zero-Sum]" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="laneB">
+          <mxGeometry x="440" y="45" width="195" height="110" as="geometry"/>
         </mxCell>
-        <mxCell id="ud" value="&lt;b&gt;user_directory (Read Model)&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; user_id : UUID (Synced via Kafka)&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; phone_number : VARCHAR(20)&lt;br&gt;full_name, time_zone, synced_at" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sB">
-          <mxGeometry x="20" y="45" width="220" height="115" as="geometry"/>
+        <mxCell id="wpr" value="&lt;b&gt;payment_requests&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; request_id : UUID&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; requester_id, payer_id&lt;br&gt;amount, status, &lt;b&gt;FK&lt;/b&gt; transaction_id" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="laneB">
+          <mxGeometry x="15" y="210" width="195" height="125" as="geometry"/>
         </mxCell>
-        <mxCell id="ww" value="&lt;b&gt;wallets&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; wallet_id : UUID&lt;br&gt;&lt;b&gt;FK,UQ&lt;/b&gt; user_id -&amp;gt; user_directory&lt;br&gt;wallet_type, currency ['ILS']&lt;br&gt;balance : NUMERIC(19,4) [&amp;gt;=0]" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="sB">
-          <mxGeometry x="270" y="45" width="210" height="115" as="geometry"/>
+        <mxCell id="wtx" value="&lt;b&gt;transactions&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; transaction_id : UUID&lt;br&gt;type, status, amount&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; (initiator_wallet_id, key)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="laneB">
+          <mxGeometry x="230" y="210" width="200" height="125" as="geometry"/>
         </mxCell>
-        <mxCell id="wle" value="&lt;b&gt;ledger_entries&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; entry_id : BIGINT&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; transaction_id, wallet_id&lt;br&gt;entry_type : DEBIT | CREDIT&lt;br&gt;amount [Zero-Sum Trigger]" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="sB">
-          <mxGeometry x="510" y="45" width="210" height="115" as="geometry"/>
+        <mxCell id="wob" value="&lt;b&gt;outbox_events&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; event_id : UUID&lt;br&gt;event_type, payload : JSONB&lt;br&gt;status, locked_until" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="laneB">
+          <mxGeometry x="450" y="210" width="185" height="125" as="geometry"/>
         </mxCell>
-        <mxCell id="wpr" value="&lt;b&gt;payment_requests&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; request_id : UUID&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; requester_id, payer_id -&amp;gt; user_directory&lt;br&gt;amount, status, &lt;b&gt;FK&lt;/b&gt; transaction_id&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; (requester_id, idempotency_key)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="sB">
-          <mxGeometry x="20" y="210" width="230" height="130" as="geometry"/>
+        <mxCell id="er1" edge="1" parent="laneB" source="ud" target="ww"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="er2" edge="1" parent="laneB" source="ud" target="wpr"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="er3" edge="1" parent="laneB" source="wpr" target="wtx"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="er4" edge="1" parent="laneB" source="ww" target="wtx"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="er5" edge="1" parent="laneB" source="wtx" target="wle"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="er6" edge="1" parent="laneB" source="wtx" target="wob"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="laneC" value="&lt;b&gt;Schema: history (CQRS Read Model)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;startSize=28;" vertex="1" parent="1">
+          <mxGeometry x="990" y="20" width="270" height="440" as="geometry"/>
         </mxCell>
-        <mxCell id="wtx" value="&lt;b&gt;transactions&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; transaction_id : UUID&lt;br&gt;type, status, amount&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; initiator/source/target_wallet_id&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; (initiator_wallet_id, key), request_hash" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="sB">
-          <mxGeometry x="275" y="210" width="225" height="130" as="geometry"/>
+        <mxCell id="hv" value="&lt;b&gt;transaction_history_view&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; (owner_wallet_id, transaction_id)&lt;br&gt;owner_user_id : UUID&lt;br&gt;occurred_at : TIMESTAMPTZ&lt;br&gt;amount : NUMERIC(19,4), currency&lt;br&gt;transaction_type, direction, status&lt;br&gt;counterparty_user_id&lt;br&gt;counterparty_phone&lt;br&gt;counterparty_full_name&lt;br&gt;failure_reason, reverses_transaction_id" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="laneC">
+          <mxGeometry x="15" y="45" width="240" height="240" as="geometry"/>
         </mxCell>
-        <mxCell id="wob" value="&lt;b&gt;outbox_events&lt;/b&gt;&lt;hr&gt;&lt;b&gt;PK&lt;/b&gt; event_id : UUID&lt;br&gt;event_type (WalletProvisioned | Transfer)&lt;br&gt;payload : JSONB, status, locked_until" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="sB">
-          <mxGeometry x="520" y="210" width="200" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="er1" edge="1" parent="sB" source="ud" target="ww"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="er2" edge="1" parent="sB" source="ud" target="wpr"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="er3" edge="1" parent="sB" source="wpr" target="wtx"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="er4" edge="1" parent="sB" source="ww" target="wtx"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="er5" edge="1" parent="sB" source="wtx" target="wle"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="er6" edge="1" parent="sB" source="wtx" target="wob"><mxGeometry relative="1" as="geometry"/></mxCell>
-        <mxCell id="sync" value="Async Kafka Event Sync (No DB Foreign Keys)" style="endArrow=block;dashed=1;html=1;strokeWidth=2;" edge="1" parent="1" source="sA" target="sB"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="k1" value="Kafka" style="endArrow=block;dashed=1;html=1;strokeWidth=2;" edge="1" parent="1" source="laneA" target="laneB"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="k2" value="Kafka CQRS" style="endArrow=block;dashed=1;html=1;strokeWidth=2;" edge="1" parent="1" source="laneB" target="laneC"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

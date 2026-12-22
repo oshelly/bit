@@ -3,52 +3,42 @@ package com.platform.core.repository;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.domain.UserDirectoryEntry;
 import com.platform.core.domain.port.UserDirectoryStore;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Timestamp;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Maps table {@code wallet.user_directory} (V1__user_directory.sql) with plain JDBC. */
+/** Translates between {@link UserDirectoryEntry} and its Spring Data row; contains no SQL. */
 @Repository
 public class UserDirectoryStoreAdapter implements UserDirectoryStore {
 
-    private static final String SELECT =
-            "SELECT user_id, phone_number, full_name, time_zone, synced_at FROM wallet.user_directory ";
+    private final UserDirectoryRepository userDirectoryRepository;
 
-    private static final RowMapper<UserDirectoryEntry> MAPPER = (rs, row) -> new UserDirectoryEntry(
-            rs.getObject("user_id", UUID.class),
-            new PhoneNumber(rs.getString("phone_number")),
-            rs.getString("full_name"),
-            ZoneId.of(rs.getString("time_zone")),
-            rs.getTimestamp("synced_at").toInstant());
-
-    private final JdbcTemplate jdbc;
-
-    public UserDirectoryStoreAdapter(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public UserDirectoryStoreAdapter(UserDirectoryRepository userDirectoryRepository) {
+        this.userDirectoryRepository = userDirectoryRepository;
     }
 
     @Override
     public void upsert(UserDirectoryEntry entry) {
-        jdbc.update("INSERT INTO wallet.user_directory (user_id, phone_number, full_name, time_zone, synced_at) "
-                        + "VALUES (?, ?, ?, ?, ?) "
-                        + "ON CONFLICT (user_id) DO UPDATE SET phone_number = EXCLUDED.phone_number, "
-                        + "full_name = EXCLUDED.full_name, time_zone = EXCLUDED.time_zone, synced_at = EXCLUDED.synced_at",
-                entry.userId(), entry.phoneNumber().value(), entry.fullName(), entry.timeZone().getId(),
-                Timestamp.from(entry.syncedAt()));
+        userDirectoryRepository.upsert(entry.userId(), entry.phoneNumber().value(), entry.fullName(),
+                entry.timeZone().getId(), entry.syncedAt().atOffset(ZoneOffset.UTC));
     }
 
     @Override
     public Optional<UserDirectoryEntry> findById(UUID userId) {
-        return jdbc.query(SELECT + "WHERE user_id = ?", MAPPER, userId).stream().findFirst();
+        return userDirectoryRepository.findById(userId).map(UserDirectoryStoreAdapter::toDomain);
     }
 
     @Override
     public Optional<UserDirectoryEntry> findByPhone(PhoneNumber phoneNumber) {
-        return jdbc.query(SELECT + "WHERE phone_number = ?", MAPPER, phoneNumber.value()).stream().findFirst();
+        return userDirectoryRepository.findByPhoneNumber(phoneNumber.value())
+                .map(UserDirectoryStoreAdapter::toDomain);
+    }
+
+    private static UserDirectoryEntry toDomain(UserDirectoryRow row) {
+        return new UserDirectoryEntry(row.userId(), new PhoneNumber(row.phoneNumber()), row.fullName(),
+                ZoneId.of(row.timeZone()), row.syncedAt().toInstant());
     }
 }

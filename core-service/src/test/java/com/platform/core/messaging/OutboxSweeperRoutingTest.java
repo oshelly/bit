@@ -28,12 +28,13 @@ class OutboxSweeperRoutingTest {
 
     private static final String SETTLEMENT = "transactions.settlement";
     private static final String LIFECYCLE = "wallet.lifecycle.events";
+    private static final String HISTORY = "transactions.lifecycle.events";
 
     private final OutboxService outbox = mock(OutboxService.class);
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     private final OutboxSettings settings = new OutboxSettings(10, Duration.ofSeconds(30), Duration.ofSeconds(1),
             new OutboxRetryPolicy(Duration.ofSeconds(1), Duration.ofMinutes(1), 3));
-    private final OutboxSweeper sweeper = new OutboxSweeper(outbox, kafka, settings, true, SETTLEMENT, LIFECYCLE);
+    private final OutboxSweeper sweeper = new OutboxSweeper(outbox, kafka, settings, true, SETTLEMENT, LIFECYCLE, HISTORY);
 
     private ProducerRecord<String, String> sweepOne(String eventType, UUID aggregateId) {
         UUID eventId = UUID.randomUUID();
@@ -70,5 +71,15 @@ class OutboxSweeperRoutingTest {
     void transferEventsGoToTheSettlementTopic() {
         assertThat(sweeper.topicFor(OutboxEvent.TRANSFER_CREATED)).isEqualTo(SETTLEMENT);
         assertThat(sweeper.topicFor(OutboxEvent.WALLET_PROVISIONED)).isEqualTo(LIFECYCLE);
+    }
+
+    @Test
+    void historyProjectionEventsGoToTheTransactionLifecycleTopicKeyedByOwnerWallet() {
+        UUID ownerWalletId = UUID.randomUUID();
+
+        ProducerRecord<String, String> record = sweepOne(OutboxEvent.TRANSACTION_HISTORY_UPSERT, ownerWalletId);
+
+        assertThat(record.topic()).isEqualTo(HISTORY);
+        assertThat(record.key()).isEqualTo(ownerWalletId.toString());
     }
 }

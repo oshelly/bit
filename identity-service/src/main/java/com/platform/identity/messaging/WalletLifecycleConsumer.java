@@ -49,7 +49,8 @@ public class WalletLifecycleConsumer {
             LOGGER.debug("Wallet lifecycle event received: topic={} partition={} offset={} event_id={}", record.topic(),
                     record.partition(), record.offset(), header(record, "event-id"));
             String eventType = header(record, "event-type");
-            if (eventType != null && !WalletProvisionedEvent.EVENT_TYPE.equals(eventType)) {
+            boolean isForeignEventType = eventType != null && !WalletProvisionedEvent.EVENT_TYPE.equals(eventType);
+            if (isForeignEventType) {
                 LOGGER.debug("Ignoring wallet lifecycle event of type {}", eventType);
                 acknowledgment.acknowledge();
                 return;
@@ -68,7 +69,8 @@ public class WalletLifecycleConsumer {
             JsonNode node = json.readTree(record.value());
             UUID userId = UUID.fromString(node.path("userId").asText());
             JsonNode wallet = node.path("walletId");
-            UUID walletId = wallet.isMissingNode() || wallet.isNull() ? null : UUID.fromString(wallet.asText());
+            boolean isWalletAbsent = wallet.isMissingNode() || wallet.isNull();
+            UUID walletId = isWalletAbsent ? null : UUID.fromString(wallet.asText());
             return new WalletProvisionedEvent(userId, walletId);
         } catch (Exception e) {
             LOGGER.warn("Wallet lifecycle event has an unreadable payload");

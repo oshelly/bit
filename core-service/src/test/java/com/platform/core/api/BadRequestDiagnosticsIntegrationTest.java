@@ -42,12 +42,6 @@ class BadRequestDiagnosticsIntegrationTest extends AbstractTransferIntegrationTe
     }
 
     @Test
-    void malformedPathIdNamesTheParameter() {
-        assertBadRequest(getTransaction("not-a-uuid"), "INVALID_REQUEST",
-                "transactionId: invalid value, expected UUID");
-    }
-
-    @Test
     void transferRequestWithMissingFieldsListsThemAll() {
         ResponseEntity<JsonNode> response = postAs(tokenFor(UUID.randomUUID()), "/api/v1/transfers", "{}", UUID.randomUUID().toString());
 

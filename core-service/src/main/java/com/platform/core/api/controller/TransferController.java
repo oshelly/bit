@@ -82,7 +82,8 @@ public class TransferController {
                     example = "7d1f6a52-3b4c-4e8d-9a10-5c2b7e9f0a14")
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
-        String currency = request.currency() == null || request.currency().isBlank() ? Money.ILS : request.currency();
+        boolean isCurrencyOmitted = request.currency() == null || request.currency().isBlank();
+        String currency = isCurrencyOmitted ? Money.ILS : request.currency();
         TransferResult result = transferService.transfer(CurrentUser.id(jwt), request.recipientPhoneNumber(),
                 Money.of(request.amount(), currency), idempotencyKey);
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)

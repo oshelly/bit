@@ -11,7 +11,8 @@ public final class FundingWallets {
     }
 
     public static UUID walletIdForShard(int shard) {
-        if (shard < 0 || shard >= COUNT) {
+        boolean isShardOutOfRange = shard < 0 || shard >= COUNT;
+        if (isShardOutOfRange) {
             throw new com.platform.core.domain.exception.InvalidRequestException();
         }
         return new UUID(0L, shard);
@@ -22,8 +23,9 @@ public final class FundingWallets {
     }
 
     public static boolean isFundingWalletId(UUID walletId) {
-        return walletId.getMostSignificantBits() == 0L
-                && walletId.getLeastSignificantBits() >= 0L
-                && walletId.getLeastSignificantBits() < COUNT;
+        long shard = walletId.getLeastSignificantBits();
+        boolean hasFundingPrefix = walletId.getMostSignificantBits() == 0L;
+        boolean isShardInRange = shard >= 0L && shard < COUNT;
+        return hasFundingPrefix && isShardInRange;
     }
 }

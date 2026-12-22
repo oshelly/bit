@@ -3,7 +3,6 @@ package com.platform.core.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.core.api.controller.PaymentRequestController;
-import com.platform.core.api.controller.TransactionController;
 import com.platform.core.api.controller.TransferController;
 import com.platform.core.api.controller.WalletController;
 import com.platform.core.api.dto.CreatePaymentRequestRequest;
@@ -12,8 +11,6 @@ import com.platform.core.config.OpenApiConfig;
 import com.platform.core.domain.Money;
 import com.platform.core.domain.PhoneNumber;
 import com.platform.core.service.PaymentRequestService;
-import com.platform.core.service.TransactionHistoryService;
-import com.platform.core.service.TransactionQueryService;
 import com.platform.core.service.TransferService;
 import com.platform.core.service.WalletService;
 import jakarta.validation.Validation;
@@ -45,7 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * and asserts it is complete enough to use Swagger UI without guessing payloads.
  */
 @WebMvcTest(controllers = {WalletController.class,
-        TransferController.class, TransactionController.class, PaymentRequestController.class})
+        TransferController.class, PaymentRequestController.class})
 @AutoConfigureMockMvc(addFilters = false)
 @Import({OpenApiConfig.class, SpringDocConfiguration.class, SpringDocConfigProperties.class,
         SpringDocWebMvcConfiguration.class, MultipleOpenApiSupportConfiguration.class})
@@ -68,10 +65,6 @@ class OpenApiDocumentationTest {
     private WalletService walletService;
     @MockitoBean
     private TransferService transferService;
-    @MockitoBean
-    private TransactionQueryService transactionQueryService;
-    @MockitoBean
-    private TransactionHistoryService transactionHistoryService;
     @MockitoBean
     private PaymentRequestService paymentRequestService;
 
@@ -108,10 +101,9 @@ class OpenApiDocumentationTest {
     }
 
     @Test
-    void allEightBusinessOperationsAreDocumented() throws Exception {
+    void allSixBusinessOperationsAreDocumented() throws Exception {
         assertThat(operations(spec())).extracting(Operation::id).contains(
                 "GET /api/v1/wallets/me", "POST /api/v1/transfers",
-                "GET /api/v1/transactions", "GET /api/v1/transactions/{transactionId}",
                 "POST /api/v1/payment-requests", "GET /api/v1/payment-requests",
                 "POST /api/v1/payment-requests/{requestId}/accept", "POST /api/v1/payment-requests/{requestId}/reject");
     }

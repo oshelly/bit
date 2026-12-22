@@ -13,7 +13,9 @@ public enum TransactionStatus {
     }
 
     public boolean canTransitionTo(TransactionStatus target) {
-        return this == PENDING && target != PENDING;
+        boolean isStillPending = this == PENDING;
+        boolean movesToTerminalState = target != PENDING;
+        return isStillPending && movesToTerminalState;
     }
 
     public TransactionStatus transitionTo(TransactionStatus target) {

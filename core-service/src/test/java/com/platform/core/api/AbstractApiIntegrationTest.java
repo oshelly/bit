@@ -113,18 +113,6 @@ public abstract class AbstractApiIntegrationTest extends AbstractIntegrationTest
         return rest.exchange(path, HttpMethod.GET, new HttpEntity<>(bearer(token)), JsonNode.class, uriVariables);
     }
 
-    /** Reads a transaction as the owner of its target wallet (a party to every transaction); a stranger when unknown. */
-    protected ResponseEntity<JsonNode> getTransaction(String id) {
-        String token;
-        try {
-            List<UUID> targets = jdbc.queryForList(
-                    "SELECT target_wallet_id FROM wallet.transactions WHERE transaction_id = ?", UUID.class, UUID.fromString(id));
-            token = targets.isEmpty() ? tokenFor(UUID.randomUUID()) : tokenOfWallet(targets.get(0));
-        } catch (IllegalArgumentException malformed) {
-            token = tokenFor(UUID.randomUUID());
-        }
-        return getAs(token, "/api/v1/transactions/" + id);
-    }
 
     protected ResponseEntity<JsonNode> postAs(String token, String path, String json, String idempotencyKey) {
         HttpHeaders headers = bearer(token);

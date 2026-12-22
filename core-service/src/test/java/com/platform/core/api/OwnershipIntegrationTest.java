@@ -21,26 +21,4 @@ class OwnershipIntegrationTest extends AbstractTransferIntegrationTest {
                 .isEqualTo(HttpStatus.CREATED);
     }
 
-    @Test
-    void bothPartiesCanReadATransactionAndAStrangerGetsA404() {
-        UUID source = fundedWallet("100");
-        UUID target = fundedWallet("0");
-        String txId = transfer(source, target, "10", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
-        String path = "/api/v1/transactions/" + txId;
-
-        assertThat(getAs(tokenOfWallet(source), path).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(getAs(tokenOfWallet(target), path).getStatusCode()).isEqualTo(HttpStatus.OK);
-        ResponseEntity<JsonNode> stranger = getAs(tokenFor(UUID.randomUUID()), path);
-        assertThat(stranger.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(stranger.getBody().path("detail").asText()).isEqualTo("Transaction " + txId + " was not found.");
-        ResponseEntity<JsonNode> otherUser = getAs(tokenOfWallet(fundedWallet("0")), path);
-        assertThat(otherUser.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    }
-
-    @Test
-    void unknownTransactionLooksIdenticalToAForeignOne() {
-        ResponseEntity<JsonNode> missing = getAs(tokenFor(UUID.randomUUID()), "/api/v1/transactions/" + UUID.randomUUID());
-
-        assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    }
 }

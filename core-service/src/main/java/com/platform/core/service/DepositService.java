@@ -35,15 +35,18 @@ public class DepositService {
     private final OutboxStore outbox;
     private final TransactionTemplate transactionTemplate;
     private final DomainMetrics metrics;
+    private final HistoryEventPublisher history;
 
     public DepositService(WalletStore wallets, TransactionStore transactions, LedgerStore ledger, OutboxStore outbox,
-                          TransactionTemplate transactionTemplate, DomainMetrics metrics) {
+                          TransactionTemplate transactionTemplate, DomainMetrics metrics,
+                          HistoryEventPublisher history) {
         this.wallets = wallets;
         this.transactions = transactions;
         this.ledger = ledger;
         this.outbox = outbox;
         this.transactionTemplate = transactionTemplate;
         this.metrics = metrics;
+        this.history = history;
     }
 
     public DepositResult deposit(UUID walletId, Money amount, String idempotencyKey) {
@@ -111,6 +114,7 @@ public class DepositService {
                 "{\"transactionId\":\"" + pending.transactionId() + "\",\"walletId\":\"" + walletId
                         + "\",\"amount\":\"" + amount.amount().toPlainString() + "\",\"currency\":\""
                         + amount.currency() + "\"}", LogContext.getTid()));
+        history.publish(pending);
         LOGGER.debug("Ledger entries and {} outbox event appended for transaction {}", OutboxEvent.DEPOSIT_CREATED,
                 pending.transactionId());
         return new DepositResult(pending, false);

@@ -12,4 +12,6 @@ public record OutboxEvent(UUID eventId, UUID aggregateId, UUID transactionId, St
     public static final String DEPOSIT_CREATED = "DEPOSIT_CREATED";
     public static final String TRANSFER_CREATED = "TRANSFER_CREATED";
     public static final String WALLET_PROVISIONED = WalletProvisionedEvent.EVENT_TYPE;
+    /** A wallet-scoped row for the history read model (see {@link HistoryProjectionEvent}); keyed by the owner wallet. */
+    public static final String TRANSACTION_HISTORY_UPSERT = "TRANSACTION_HISTORY_UPSERT";
 }

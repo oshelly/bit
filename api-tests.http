@@ -1,5 +1,5 @@
-### Run the requests top to bottom (needs identity-service on 8081 AND core-service on 8080). The wallet saga credits app.wallet.initial-balance (default 1000.0000 ILS) per new user.
-### Every /api/v1 endpoint except /api/v1/auth/** on identity-service needs "Authorization: Bearer <token>" (one token works on both services).
+### Run the requests top to bottom (needs identity-service on 8081, core-service (wallet) on 8080 AND history-service on 8082). The wallet saga credits app.wallet.initial-balance (default 1000.0000 ILS) per new user.
+### Every /api/v1 endpoint except /api/v1/auth/** on identity-service needs "Authorization: Bearer <token>" (one token works on all three services).
 
 ### Health & Probes Check (public)
 GET http://localhost:8080/actuator/health
@@ -33,11 +33,13 @@ Accept: application/json
 %}
 
 ### ---------------------------------------------------------------------------------------------
-### Two services, two schemas: identity-service (8081, schema "identity") owns users, credentials and tokens;
-### core-service (8080, schema "wallet") owns wallets, ledger, transfers and payment requests.
+### Three services, three schemas (CQRS): identity-service (8081, schema "identity") owns users, credentials and tokens;
+### core-service = wallet service (8080, schema "wallet") owns wallets, ledger, transfers and payment requests; history-service (8082, schema "history")
+### serves the transaction history from a CQRS read model projected asynchronously from transactions.lifecycle.events (eventually consistent).
 ### Registration saga: identity saves the user as PROVISIONING and emits UserRegisteredEvent (identity.users.events);
 ### core-service creates the wallet + 1000.0000 ILS credit and emits WalletProvisionedEvent (wallet.lifecycle.events);
 ### identity then flips the user PROVISIONING ---> ACTIVE. Wallet endpoints answer 404 until the wallet exists.
+### TBD: a unified API gateway would expose all three behind one host (/api/v1/auth|users -> 8081, wallets|transfers|payment-requests -> 8080, transactions -> 8082).
 ### ---------------------------------------------------------------------------------------------
 
 ### [identity-service] Register the SENDER: user saved as PROVISIONING, token issued, wallet appears asynchronously (201)
@@ -411,9 +413,9 @@ Idempotency-Key: {{$uuid}}
     });
 %}
 
-### Settlement check: the transfer becomes COMPLETED (resend until COMPLETED, usually under 2 seconds)
+### [history-service] The transfer appears in the read model and becomes COMPLETED (resend until 200 and COMPLETED, usually under 2 seconds; 404 until the projector applied the first event)
 # The outbox sweeper and the settlement consumer run by default, so PENDING turns into COMPLETED asynchronously.
-GET http://localhost:8080/api/v1/transactions/{{transferTxId}}
+GET http://localhost:8082/api/v1/transactions/{{transferTxId}}
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -421,12 +423,12 @@ Accept: application/json
     client.test("Transfer settled", function() {
         client.assert(response.status === 200, "Expected HTTP 200");
         client.assert(["PENDING", "COMPLETED", "FAILED"].includes(response.body.status), "Expected a valid status");
-        client.assert(response.body.type === "TRANSFER", "Expected TRANSFER");
+        client.assert(response.body.transactionType === "TRANSFER", "Expected TRANSFER");
     });
 %}
 
-### The recipient can read the same transaction
-GET http://localhost:8080/api/v1/transactions/{{transferTxId}}
+### [history-service] The recipient reads the same transaction from their own read-model row (INCOMING)
+GET http://localhost:8082/api/v1/transactions/{{transferTxId}}
 Authorization: Bearer {{targetToken}}
 Accept: application/json
 
@@ -448,8 +450,8 @@ Accept: application/json
     });
 %}
 
-### Unknown transaction (404 RESOURCE_NOT_FOUND; a transaction of strangers looks identical)
-GET http://localhost:8080/api/v1/transactions/{{$uuid}}
+### [history-service] Unknown transaction (404 RESOURCE_NOT_FOUND; a transaction of strangers looks identical)
+GET http://localhost:8082/api/v1/transactions/{{$uuid}}
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -476,11 +478,11 @@ Content-Type: application/json
 %}
 
 ### ---------------------------------------------------------------------------------------------
-### Transaction history (paginated, newest first, only the caller's own wallet)
+### [history-service] Transaction history (paginated, newest first, only the caller; eventually consistent CQRS read model)
 ### ---------------------------------------------------------------------------------------------
 
 ### History of the sender: transfers are OUTGOING, the onboarding credit is SYSTEM_CREDIT without a counterparty
-GET http://localhost:8080/api/v1/transactions?page=0&size=20
+GET http://localhost:8082/api/v1/transactions?page=0&size=20
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -497,7 +499,7 @@ Accept: application/json
 %}
 
 ### History of the target: the same transfers are INCOMING
-GET http://localhost:8080/api/v1/transactions?page=0&size=1
+GET http://localhost:8082/api/v1/transactions?page=0&size=1
 Authorization: Bearer {{targetToken}}
 Accept: application/json
 
@@ -514,7 +516,7 @@ Accept: application/json
     client.global.set("rangeFrom", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
     client.global.set("rangeTo", new Date(Date.now() + 60 * 1000).toISOString());
 %}
-GET http://localhost:8080/api/v1/transactions?from={{rangeFrom}}&to={{rangeTo}}&type=TRANSFER&status=PENDING&page=0&size=20
+GET http://localhost:8082/api/v1/transactions?from={{rangeFrom}}&to={{rangeTo}}&type=TRANSFER&status=PENDING&page=0&size=20
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -529,7 +531,7 @@ Accept: application/json
 %}
 
 ### History of credits only (type=DEPOSIT shows the onboarding credit as SYSTEM_CREDIT)
-GET http://localhost:8080/api/v1/transactions?type=DEPOSIT
+GET http://localhost:8082/api/v1/transactions?type=DEPOSIT
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -542,7 +544,7 @@ Accept: application/json
 %}
 
 ### History with a range in the future (200, empty page, totalElements 0)
-GET http://localhost:8080/api/v1/transactions?from=2999-01-01T00:00:00Z
+GET http://localhost:8082/api/v1/transactions?from=2999-01-01T00:00:00Z
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -554,7 +556,7 @@ Accept: application/json
 %}
 
 ### History with from after to (400 naming the from parameter)
-GET http://localhost:8080/api/v1/transactions?from=2026-12-31T00:00:00Z&to=2026-12-01T00:00:00Z
+GET http://localhost:8082/api/v1/transactions?from=2026-12-31T00:00:00Z&to=2026-12-01T00:00:00Z
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -566,7 +568,7 @@ Accept: application/json
 %}
 
 ### History with a malformed instant or an unknown type (400)
-GET http://localhost:8080/api/v1/transactions?from=yesterday&type=REFUND
+GET http://localhost:8082/api/v1/transactions?from=yesterday&type=REFUND
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 
@@ -577,7 +579,7 @@ Accept: application/json
 %}
 
 ### History with a size above 100 (400 naming the parameter)
-GET http://localhost:8080/api/v1/transactions?size=101
+GET http://localhost:8082/api/v1/transactions?size=101
 Authorization: Bearer {{senderToken}}
 Accept: application/json
 

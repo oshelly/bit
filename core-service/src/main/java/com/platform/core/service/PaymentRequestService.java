@@ -214,7 +214,8 @@ public class PaymentRequestService {
     }
 
     private static String cleanNote(String note) {
-        if (note == null || note.isBlank()) {
+        boolean isNoteBlank = note == null || note.isBlank();
+        if (isNoteBlank) {
             return null;
         }
         String trimmed = note.strip();

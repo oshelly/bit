@@ -41,17 +41,20 @@ public class OutboxSweeper {
     private final boolean enabled;
     private final String topic;
     private final String lifecycleTopic;
+    private final String historyTopic;
 
     public OutboxSweeper(OutboxService outbox, KafkaTemplate<String, String> kafka, OutboxSettings settings,
                          @Value("${platform.outbox.sweeper.enabled:true}") boolean enabled,
                          @Value("${platform.outbox.topic:transactions.settlement}") String topic,
-                         @Value("${platform.outbox.lifecycle-topic:wallet.lifecycle.events}") String lifecycleTopic) {
+                         @Value("${platform.outbox.lifecycle-topic:wallet.lifecycle.events}") String lifecycleTopic,
+                         @Value("${platform.outbox.history-topic:transactions.lifecycle.events}") String historyTopic) {
         this.outbox = outbox;
         this.kafka = kafka;
         this.settings = settings;
         this.enabled = enabled;
         this.topic = topic;
         this.lifecycleTopic = lifecycleTopic;
+        this.historyTopic = historyTopic;
     }
 
     @Scheduled(fixedDelayString = "${platform.outbox.poll-interval:100ms}")
@@ -95,9 +98,16 @@ public class OutboxSweeper {
         }
     }
 
-    /** Ledger events go to the settlement topic; wallet lifecycle events (the saga confirmation) go to their own topic. */
+    /**
+     * Ledger events go to the settlement topic; wallet lifecycle events (the saga confirmation) go to their own topic;
+     * history read-model events go to the transaction lifecycle topic that history-service projects.
+     */
     String topicFor(String eventType) {
-        return OutboxEvent.WALLET_PROVISIONED.equals(eventType) ? lifecycleTopic : topic;
+        return switch (eventType) {
+            case OutboxEvent.WALLET_PROVISIONED -> lifecycleTopic;
+            case OutboxEvent.TRANSACTION_HISTORY_UPSERT -> historyTopic;
+            default -> topic;
+        };
     }
 
     private void complete(InFlight publication) {

@@ -21,8 +21,10 @@ public record PaymentRequestResponse(
         @Schema(description = "When the request was created (UTC).", example = "2026-12-21T14:30:00Z") Instant createdAt,
         @Schema(description = "When the payer decided (UTC); null while PENDING.", example = "2026-12-21T14:35:00Z", nullable = true) Instant resolvedAt) {
 
-    public static PaymentRequestResponse from(PaymentRequest r) {
-        return new PaymentRequestResponse(r.requestId(), r.requesterId(), r.payerId(), r.amount().amount(),
-                r.amount().currency(), r.note(), r.status().name(), r.transactionId(), r.createdAt(), r.resolvedAt());
+    public static PaymentRequestResponse from(PaymentRequest paymentRequest) {
+        return new PaymentRequestResponse(paymentRequest.requestId(), paymentRequest.requesterId(),
+                paymentRequest.payerId(), paymentRequest.amount().amount(), paymentRequest.amount().currency(),
+                paymentRequest.note(), paymentRequest.status().name(), paymentRequest.transactionId(),
+                paymentRequest.createdAt(), paymentRequest.resolvedAt());
     }
 }

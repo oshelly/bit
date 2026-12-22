@@ -31,7 +31,8 @@ public record UserRegisteredEvent(UUID userId, PhoneNumber phoneNumber, String f
     }
 
     private static String requireFullName(String fullName) {
-        if (fullName == null || fullName.isBlank()) {
+        boolean isFullNameBlank = fullName == null || fullName.isBlank();
+        if (isFullNameBlank) {
             throw InvalidRequestException.field("fullName", "must not be blank");
         }
         String trimmed = fullName.strip();

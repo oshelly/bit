@@ -99,11 +99,15 @@ public final class InvalidRequestException extends PlatformException {
             return "null";
         }
         StringBuilder safe = new StringBuilder();
-        for (int i = 0; i < raw.length() && i < MAX_ECHOED_LENGTH; i++) {
-            char c = raw.charAt(i);
-            boolean allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                    || c == ' ' || c == '.' || c == '_' || c == '-' || c == '[' || c == ']';
-            safe.append(allowed ? c : '?');
+        int echoedLength = Math.min(raw.length(), MAX_ECHOED_LENGTH);
+        for (int index = 0; index < echoedLength; index++) {
+            char character = raw.charAt(index);
+            boolean isLetterOrDigit = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                    || (character >= '0' && character <= '9');
+            boolean isAllowedSymbol = character == ' ' || character == '.' || character == '_' || character == '-'
+                    || character == '[' || character == ']';
+            boolean allowed = isLetterOrDigit || isAllowedSymbol;
+            safe.append(allowed ? character : '?');
         }
         return safe.toString();
     }

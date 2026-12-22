@@ -20,7 +20,8 @@ public record PhoneNumber(String value) {
     private static final String FIELD = "phoneNumber";
 
     public PhoneNumber {
-        if (value == null || !E164.matcher(value).matches()) {
+        boolean isNotE164 = value == null || !E164.matcher(value).matches();
+        if (isNotE164) {
             throw invalid(FIELD);
         }
     }
@@ -31,7 +32,8 @@ public record PhoneNumber(String value) {
 
     /** Same as {@link #of(String)} but names the request field or parameter in the error (for example {@code phone}). */
     public static PhoneNumber of(String raw, String field) {
-        if (raw == null || raw.isBlank()) {
+        boolean isBlank = raw == null || raw.isBlank();
+        if (isBlank) {
             throw InvalidRequestException.field(field, "must not be blank");
         }
         String compact = SEPARATORS.matcher(raw).replaceAll("");

@@ -85,7 +85,7 @@ public class TransferService {
         // Semantic replay first: a retry of a stored transfer returns the stored result.
         Optional<Transaction> existing = transactions.findByIdempotencyKey(command.sourceWalletId(), idempotencyKey);
         LOGGER.debug("Replay lookup for the idempotency key: {}",
-                existing.map(t -> "found transaction " + t.transactionId() + " (" + t.status() + ")").orElse("none"));
+                existing.map(found -> "found transaction " + found.transactionId() + " (" + found.status() + ")").orElse("none"));
         return existing.isPresent()
                 ? executor.replay(existing.get(), requestHash)
                 : transactionTemplate.execute(status -> executor.execute(command, idempotencyKey, requestHash));

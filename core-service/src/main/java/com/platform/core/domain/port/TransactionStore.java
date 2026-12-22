@@ -20,7 +20,4 @@ public interface TransactionStore {
     /** Moves a {@code PENDING} transaction to {@code FAILED} with a short reason code. True if a row changed. */
     boolean markFailedIfPending(UUID transactionId, String failureReason);
 
-    /** Transactions where the wallet is source or target and that match the filter, newest first, with the counterparty resolved. */
-    com.platform.core.domain.PageResult<com.platform.core.domain.TransactionHistoryItem> findHistory(
-            UUID walletId, com.platform.core.domain.TransactionHistoryFilter filter, int page, int size);
 }

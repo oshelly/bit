@@ -49,7 +49,8 @@ public class UserEventsConsumer {
             LOGGER.debug("User event received: topic={} partition={} offset={} event_id={}", record.topic(),
                     record.partition(), record.offset(), header(record, "event-id"));
             String eventType = header(record, "event-type");
-            if (eventType != null && !UserRegisteredEvent.EVENT_TYPE.equals(eventType)) {
+            boolean isForeignEventType = eventType != null && !UserRegisteredEvent.EVENT_TYPE.equals(eventType);
+            if (isForeignEventType) {
                 LOGGER.debug("Ignoring user event of type {}", eventType);
                 acknowledgment.acknowledge();
                 return;
@@ -79,7 +80,8 @@ public class UserEventsConsumer {
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);
-        return value.isMissingNode() || value.isNull() ? null : value.asText();
+        boolean isAbsent = value.isMissingNode() || value.isNull();
+        return isAbsent ? null : value.asText();
     }
 
     private static String header(ConsumerRecord<String, String> record, String name) {

@@ -45,15 +45,18 @@ public class SettlementService {
     private final SettlementPolicy policy;
     private final TransactionTemplate transactionTemplate;
     private final DomainMetrics metrics;
+    private final HistoryEventPublisher history;
 
     public SettlementService(TransactionStore transactions, WalletStore wallets, LedgerStore ledger,
-                             SettlementPolicy policy, TransactionTemplate transactionTemplate, DomainMetrics metrics) {
+                             SettlementPolicy policy, TransactionTemplate transactionTemplate, DomainMetrics metrics,
+                             HistoryEventPublisher history) {
         this.transactions = transactions;
         this.wallets = wallets;
         this.ledger = ledger;
         this.policy = policy;
         this.transactionTemplate = transactionTemplate;
         this.metrics = metrics;
+        this.history = history;
     }
 
     public SettlementOutcome settle(UUID transactionId) {
@@ -68,7 +71,7 @@ public class SettlementService {
                 outcome = SettlementOutcome.ALREADY_SETTLED;
             } else if (policy.accepts(transaction)) {
                 LOGGER.debug("Settlement policy accepted transaction {}", transactionId);
-                outcome = complete(transaction);
+                outcome = transactionTemplate.execute(status -> complete(transaction));
             } else if (transaction.type() == TransactionType.TRANSFER) {
                 LOGGER.debug("Settlement policy rejected transfer {}; attempting reversal", transactionId);
                 outcome = transactionTemplate.execute(status -> reverse(transactionId));
@@ -87,8 +90,11 @@ public class SettlementService {
     }
 
     private SettlementOutcome complete(Transaction transaction) {
-        return transactions.markCompletedIfPending(transaction.transactionId())
-                ? SettlementOutcome.COMPLETED : SettlementOutcome.ALREADY_SETTLED;
+        if (!transactions.markCompletedIfPending(transaction.transactionId())) {
+            return SettlementOutcome.ALREADY_SETTLED;
+        }
+        history.publish(transaction.withStatus(TransactionStatus.COMPLETED, null));
+        return SettlementOutcome.COMPLETED;
     }
 
     private SettlementOutcome reverse(UUID transactionId) {
@@ -124,13 +130,15 @@ public class SettlementService {
                     original.amount());
             ledger.append(reversal.transactionId(), posting.debit(), debited.balance());
             ledger.append(reversal.transactionId(), posting.credit(), credited.balance());
+            history.publish(original.withStatus(TransactionStatus.FAILED, REJECTED_REASON));
+            history.publish(reversal);
             LOGGER.debug("Reversal transaction {} posted; original {} is now FAILED", reversal.transactionId(), transactionId);
             return SettlementOutcome.REVERSED;
         }
     }
 
     private static Wallet find(List<Wallet> locked, UUID walletId) {
-        return locked.stream().filter(w -> w.walletId().equals(walletId)).findFirst()
+        return locked.stream().filter(lockedWallet -> lockedWallet.walletId().equals(walletId)).findFirst()
                 .orElseThrow(() -> ResourceNotFoundException.wallet(walletId));
     }
 }

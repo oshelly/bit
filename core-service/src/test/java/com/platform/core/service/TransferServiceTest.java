@@ -52,6 +52,7 @@ class TransferServiceTest {
     private final TransactionStore transactions = mock(TransactionStore.class);
     private final LedgerStore ledger = mock(LedgerStore.class);
     private final OutboxStore outbox = mock(OutboxStore.class);
+    private final HistoryEventPublisher history = mock(HistoryEventPublisher.class);
 
     private UserDirectoryEntry senderUser;
     private UserDirectoryEntry recipientUser;
@@ -75,7 +76,7 @@ class TransferServiceTest {
         when(transactions.findByIdempotencyKey(any(), any())).thenReturn(Optional.empty());
         when(transactions.insertIfAbsent(any(Transaction.class))).thenReturn(true);
         service = new TransferService(users, wallets, transactions,
-                new TransferExecutor(wallets, transactions, ledger, outbox), template(),
+                new TransferExecutor(wallets, transactions, ledger, outbox, history), template(),
                 new DomainMetrics(new SimpleMeterRegistry()));
     }
 
@@ -119,6 +120,9 @@ class TransferServiceTest {
         verify(outbox).append(event.capture());
         assertThat(event.getValue().eventType()).isEqualTo(OutboxEvent.TRANSFER_CREATED);
         verify(wallets, times(2)).saveBalance(any());
+        ArgumentCaptor<Transaction> announced = ArgumentCaptor.forClass(Transaction.class);
+        verify(history).publish(announced.capture());
+        assertThat(announced.getValue().transactionId()).isEqualTo(result.transaction().transactionId());
     }
 
     @Test

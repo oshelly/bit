@@ -44,7 +44,8 @@ public final class LogContext {
     }
 
     public static Scope withTags(Map<String, String> tags) {
-        if (tags == null || tags.isEmpty()) {
+        boolean hasNoTags = tags == null || tags.isEmpty();
+        if (hasNoTags) {
             return () -> {};
         }
         List<Scope> scopes = new ArrayList<>(tags.size());

@@ -22,7 +22,7 @@ class OutboxSweeperScheduledIntegrationTest extends AbstractTransferIntegrationT
         String txId = deposit(wallet, "10", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
 
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
-                assertThat(jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
+                assertThat(jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid",
                         String.class, txId)).isEqualTo("PUBLISHED"));
 
         assertThat(TopicReader.awaitRecords("transactions.settlement", wallet.toString(), 1, Duration.ofSeconds(15)))

@@ -102,8 +102,12 @@ public final class Money implements Comparable<Money> {
     }
 
     @Override
-    public boolean equals(Object o) {
-        return o instanceof Money other && amount.compareTo(other.amount) == 0 && currency.equals(other.currency);
+    public boolean equals(Object candidate) {
+        if (!(candidate instanceof Money other)) {
+            return false;
+        }
+        boolean hasSameAmount = amount.compareTo(other.amount) == 0;
+        return hasSameAmount && currency.equals(other.currency);
     }
 
     @Override

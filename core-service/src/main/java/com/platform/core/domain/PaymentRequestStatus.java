@@ -10,7 +10,9 @@ public enum PaymentRequestStatus {
     REJECTED;
 
     public boolean canTransitionTo(PaymentRequestStatus target) {
-        return this == PENDING && target != PENDING;
+        boolean isStillPending = this == PENDING;
+        boolean movesToTerminalState = target != PENDING;
+        return isStillPending && movesToTerminalState;
     }
 
     public PaymentRequestStatus transitionTo(PaymentRequestStatus target) {

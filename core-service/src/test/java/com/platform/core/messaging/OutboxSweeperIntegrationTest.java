@@ -56,7 +56,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
     }
 
     private String eventStatus(String transactionId) {
-        return jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, transactionId);
+        return jdbc.queryForObject("SELECT status FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid", String.class, transactionId);
     }
 
     private double counter(String name, String... tags) {
@@ -70,7 +70,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
 
         String txId = depositWithTid(wallet, "tid-stored-1").getBody().path("transactionId").asText();
 
-        assertThat(jdbc.queryForObject("SELECT tid FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, txId))
+        assertThat(jdbc.queryForObject("SELECT tid FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid", String.class, txId))
                 .isEqualTo("tid-stored-1");
     }
 
@@ -78,6 +78,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
     void sweepPublishesTheEventWithWalletKeyHeadersAndTheOriginalTid() {
         UUID wallet = createWalletId(uniqueCustomer());
         String txId = depositWithTid(wallet, "tid-publish-1").getBody().path("transactionId").asText();
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
 
         int processed = sweeper.sweepOnce();
 
@@ -90,10 +91,10 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(record.value()).contains(txId);
         assertThat(TopicReader.header(record, "event-type")).isEqualTo("DEPOSIT_CREATED");
         assertThat(TopicReader.header(record, "event-id")).isEqualTo(jdbc.queryForObject(
-                "SELECT event_id::text FROM wallet.outbox_events WHERE transaction_id = ?::uuid", String.class, txId));
+                "SELECT event_id::text FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid", String.class, txId));
         assertThat(TopicReader.header(record, "TID")).isEqualTo("tid-publish-1");
         assertThat(eventStatus(txId)).isEqualTo("PUBLISHED");
-        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid",
                 Boolean.class, txId)).isTrue();
     }
 
@@ -101,6 +102,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
     void publishedEventsAreNotPublishedAgain() {
         UUID wallet = createWalletId(uniqueCustomer());
         deposit(wallet, "10", UUID.randomUUID().toString());
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
         assertThat(sweeper.sweepOnce()).isEqualTo(1);
 
         assertThat(sweeper.sweepOnce()).isZero();
@@ -133,12 +135,13 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
 
         ResponseEntity<JsonNode> response = transfer(source, target, "25", UUID.randomUUID().toString());
         String txId = response.getBody().path("transactionId").asText();
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
         sweeper.sweepOnce();
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(balanceOf(source)).isEqualByComparingTo("75");
         assertThat(eventStatus(txId)).isEqualTo("PENDING");
-        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid",
                 Integer.class, txId)).isEqualTo(1);
         assertThat(counter("payments.outbox.published.total", "outcome", "FAILURE")).isEqualTo(failures + 1);
 
@@ -160,6 +163,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         OutboxFixture.neutralizeExistingPendingEvents(jdbc);
         String txId = deposit(wallet, "10", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
         doReturn(CompletableFuture.failedFuture(new KafkaException("broker down")))
                 .when(kafkaTemplate).send(any(ProducerRecord.class));
         double dead = counter("payments.outbox.dead.total");
@@ -171,7 +175,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         }
 
         assertThat(eventStatus(txId)).isEqualTo("DEAD");
-        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE transaction_id = ?::uuid",
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid",
                 Integer.class, txId)).isEqualTo(10);
         assertThat(counter("payments.outbox.dead.total")).isEqualTo(dead + 1);
         assertThat(sweeper.sweepOnce()).isZero();
@@ -182,6 +186,7 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         OutboxFixture.neutralizeExistingPendingEvents(jdbc);
         String txId = deposit(wallet, "10", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
         // The first acknowledgement write fails: the record is on the topic but the row is not marked published.
         doThrow(new ConflictException()).doCallRealMethod().when(outboxService).markPublished(any());
 
@@ -202,9 +207,26 @@ class OutboxSweeperIntegrationTest extends AbstractTransferIntegrationTest {
         UUID wallet = createWalletId(uniqueCustomer());
         OutboxFixture.neutralizeExistingPendingEvents(jdbc);
         deposit(wallet, "10", UUID.randomUUID().toString());
+        OutboxFixture.neutralizeHistoryEvents(jdbc);
 
         sweeper.sweepOnce();
 
         assertThat(meterRegistry.find("payments.outbox.pending").gauge()).isNotNull();
+    }
+
+    @Test
+    void historyEventsOfADepositAreRelayedToTheLifecycleTopicKeyedByTheOwnerWallet() {
+        UUID wallet = createWalletId(uniqueCustomer());
+        OutboxFixture.neutralizeExistingPendingEvents(jdbc);
+        String txId = deposit(wallet, "10", UUID.randomUUID().toString()).getBody().path("transactionId").asText();
+
+        sweeper.sweepOnce();
+
+        List<ConsumerRecord<String, String>> records = TopicReader.awaitRecords("transactions.lifecycle.events",
+                wallet.toString(), 1, Duration.ofSeconds(15));
+        assertThat(records).hasSize(1);
+        assertThat(TopicReader.header(records.get(0), "event-type")).isEqualTo("TRANSACTION_HISTORY_UPSERT");
+        assertThat(records.get(0).value()).contains(txId).contains("\"direction\": \"SYSTEM_CREDIT\"")
+                .contains("\"status\": \"PENDING\"");
     }
 }

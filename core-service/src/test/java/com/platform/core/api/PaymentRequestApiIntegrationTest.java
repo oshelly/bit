@@ -75,7 +75,7 @@ class PaymentRequestApiIntegrationTest extends AbstractTransferIntegrationTest {
         assertThat(balanceOf(requester)).isEqualByComparingTo("40");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.ledger_entries WHERE transaction_id = ?::uuid", Integer.class,
                 txId)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE transaction_id = ?::uuid", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid", Integer.class,
                 txId)).isEqualTo(1);
     }
 

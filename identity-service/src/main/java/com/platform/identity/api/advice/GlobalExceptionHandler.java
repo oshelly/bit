@@ -74,7 +74,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ProblemDetail> handleUnreadableBody(HttpMessageNotReadableException exception) {
         Throwable cause = exception.getCause();
-        if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
+        boolean isTypeMismatchAtKnownPath = cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty();
+        if (isTypeMismatchAtKnownPath) {
+            MismatchedInputException mismatch = (MismatchedInputException) cause;
             // Names the field and the expected type; the offending raw value is deliberately not echoed.
             return badRequest(InvalidRequestException.invalidType(pathOf(mismatch), friendlyType(mismatch.getTargetType())));
         }
@@ -164,8 +166,11 @@ public class GlobalExceptionHandler {
 
     private static String sizeMessage(Object[] arguments) {
         // Bean validation passes [field, max, min].
-        if (arguments != null && arguments.length >= 3 && arguments[1] instanceof Integer max
-                && arguments[2] instanceof Integer min) {
+        boolean hasMaxAndMin = arguments != null && arguments.length >= 3 && arguments[1] instanceof Integer max
+                && arguments[2] instanceof Integer min;
+        if (hasMaxAndMin) {
+            int max = (Integer) arguments[1];
+            int min = (Integer) arguments[2];
             return min == 0 ? "size must be at most " + max : "size must be between " + min + " and " + max;
         }
         return "has an invalid size";
@@ -190,10 +195,12 @@ public class GlobalExceptionHandler {
         if (BigDecimal.class.equals(type)) {
             return "decimal number";
         }
-        if (Number.class.isAssignableFrom(type) || type.isPrimitive() && !boolean.class.equals(type)) {
+        boolean isNumericType = Number.class.isAssignableFrom(type) || type.isPrimitive() && !boolean.class.equals(type);
+        if (isNumericType) {
             return "number";
         }
-        if (Boolean.class.equals(type) || boolean.class.equals(type)) {
+        boolean isBooleanType = Boolean.class.equals(type) || boolean.class.equals(type);
+        if (isBooleanType) {
             return "boolean";
         }
         if (Temporal.class.isAssignableFrom(type)) {

@@ -67,7 +67,8 @@ public final class Wallet {
 
     public Wallet debit(Money amount) {
         Money updated = balance.subtract(amount.requirePositive());
-        if (type == WalletType.CUSTOMER && updated.isNegative()) {
+        boolean isOverdrawnCustomer = type == WalletType.CUSTOMER && updated.isNegative();
+        if (isOverdrawnCustomer) {
             throw new BusinessRuleException(ErrorCode.INSUFFICIENT_FUNDS);
         }
         return withBalance(updated);

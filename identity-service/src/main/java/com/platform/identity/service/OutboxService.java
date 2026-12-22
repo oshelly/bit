@@ -37,7 +37,8 @@ public class OutboxService {
     public List<ClaimedOutboxEvent> claimBatch() {
         List<ClaimedOutboxEvent> batch =
                 transactionTemplate.execute(status -> store.claimBatch(settings.batchSize(), settings.lease()));
-        if (batch != null && !batch.isEmpty()) {
+        boolean hasClaimedEvents = batch != null && !batch.isEmpty();
+        if (hasClaimedEvents) {
             // Only non-empty claims are logged: the sweeper polls every 100 ms.
             LOGGER.debug("Outbox claim: {} event(s) leased for {}", batch.size(), settings.lease());
         }
@@ -53,7 +54,7 @@ public class OutboxService {
     }
 
     public OutboxStatus recordFailure(UUID eventId) {
-        OutboxStatus status = transactionTemplate.execute(tx -> store.recordFailure(eventId, settings.retryPolicy()));
+        OutboxStatus status = transactionTemplate.execute(transactionStatus -> store.recordFailure(eventId, settings.retryPolicy()));
         metrics.recordOutboxPublication(Outcome.FAILURE);
         if (status == OutboxStatus.DEAD) {
             metrics.recordOutboxDead();

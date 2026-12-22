@@ -62,6 +62,7 @@ class PaymentRequestServiceTest {
     private final TransactionStore transactions = mock(TransactionStore.class);
     private final LedgerStore ledger = mock(LedgerStore.class);
     private final OutboxStore outbox = mock(OutboxStore.class);
+    private final HistoryEventPublisher history = mock(HistoryEventPublisher.class);
 
     private UserDirectoryEntry requester;
     private UserDirectoryEntry payer;
@@ -88,7 +89,7 @@ class PaymentRequestServiceTest {
         when(requests.markAccepted(any(), any())).thenReturn(true);
         when(requests.markRejected(any())).thenReturn(true);
         service = new PaymentRequestService(users, wallets, requests,
-                new TransferExecutor(wallets, transactions, ledger, outbox), template(),
+                new TransferExecutor(wallets, transactions, ledger, outbox, history), template(),
                 new DomainMetrics(new SimpleMeterRegistry()));
     }
 

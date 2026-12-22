@@ -21,11 +21,14 @@ public class SchedulerSqlLogSuppressionFilter extends TurboFilter {
     };
 
     @Override
-    public FilterReply decide(Marker marker, Logger logger, Level level, String format, Object[] params, Throwable t) {
-        if (level == null || level.isGreaterOrEqual(Level.WARN)) {
+    public FilterReply decide(Marker marker, Logger logger, Level level, String format, Object[] params, Throwable throwable) {
+        boolean isWarnOrAbove = level == null || level.isGreaterOrEqual(Level.WARN);
+        if (isWarnOrAbove) {
             return FilterReply.NEUTRAL;
         }
-        if (isSqlLogger(logger.getName()) && Thread.currentThread().getName().startsWith(SCHEDULER_THREAD_PREFIX)) {
+        boolean isSchedulerSqlLog = isSqlLogger(logger.getName())
+                && Thread.currentThread().getName().startsWith(SCHEDULER_THREAD_PREFIX);
+        if (isSchedulerSqlLog) {
             return FilterReply.DENY;
         }
         return FilterReply.NEUTRAL;

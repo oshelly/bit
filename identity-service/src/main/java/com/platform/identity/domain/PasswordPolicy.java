@@ -14,11 +14,13 @@ public final class PasswordPolicy {
     }
 
     public static void validate(String password) {
-        if (password == null || password.isBlank()) {
+        boolean isPasswordBlank = password == null || password.isBlank();
+        if (isPasswordBlank) {
             throw tooShortOrLong();
         }
         int bytes = password.getBytes(StandardCharsets.UTF_8).length;
-        if (bytes < MIN_BYTES || bytes > MAX_BYTES) {
+        boolean isLengthOutOfRange = bytes < MIN_BYTES || bytes > MAX_BYTES;
+        if (isLengthOutOfRange) {
             throw tooShortOrLong();
         }
     }

@@ -1,8 +1,8 @@
 # Architecture Map (Implemented Code)
 
-Bird's-eye blueprint of what is **implemented today**: a two-microservice, database-per-service system. `identity-service` (port 8081, schema `identity`) owns users, credentials and JWT issuing; `core-service` (port 8080, schema `wallet`) owns wallets, the double-entry ledger, P2P transfers by recipient phone number, payment requests, transaction history, the outbox sweeper to Kafka, the idempotent settlement consumer (reversal, dead-letter) and the **wallet provisioning saga** (`UserEventsConsumer` ---> `WalletProvisioningService` ---> `WalletProvisionedEvent`). `core-service` keeps only a local `wallet.user_directory` read projection of the users and validates the shared HS256 JWT (it never issues tokens). Flyway `V1`..`V6` per service. The intended design lives in `DESIGN.md`. Maintained per `.claude/skills/architecture-map-sync/SKILL.md`.
+Bird's-eye blueprint of what is **implemented today**: a three-microservice, database-per-service system with a CQRS read side (`history-service`, port 8082, schema `history`, section 8). `identity-service` (port 8081, schema `identity`) owns users, credentials and JWT issuing; `core-service` (port 8080, schema `wallet`) owns wallets, the double-entry ledger, P2P transfers by recipient phone number, payment requests, the history events it announces (the history itself moved to `history-service`), the outbox sweeper to Kafka, the idempotent settlement consumer (reversal, dead-letter) and the **wallet provisioning saga** (`UserEventsConsumer` ---> `WalletProvisioningService` ---> `WalletProvisionedEvent`). `core-service` keeps only a local `wallet.user_directory` read projection of the users and validates the shared HS256 JWT (it never issues tokens). Flyway `V1`..`V6` per service. The intended design lives in `DESIGN.md`. Maintained per `.claude/skills/architecture-map-sync/SKILL.md`.
 
-Status: Microservices Split Slice B (wallet side of the saga) implemented and verified with the fast unit tests only (`mvn test -Dtest="*Test,!*IntegrationTest" -Djacoco.skip=true`); the PostgreSQL/Kafka integration tests were updated to the `wallet` schema but are **not yet run** and `mvn verify` is deferred (see section 6 and README). Earlier slices (payment requests, history, transfers by phone) were verified GREEN with `mvn verify` on 2026-12-21 while still a single module.
+Status: Microservices Split Slice D (Spring Data repository layer in `identity-service` and `core-service`, clean-code sweep, documentation sync) implemented and verified GREEN with `mvn clean verify` (2026-12-22), on top of Slice C (`history-service`, the CQRS read model of the transaction history) and Slice B (wallet side of the saga), and verified with the fast unit tests only (`mvn test -Dtest="*Test,!*IntegrationTest" -Djacoco.skip=true`); the PostgreSQL/Kafka integration tests were updated to the `wallet` schema but are **not yet run** and `mvn verify` is deferred (see section 6 and README). Earlier slices (payment requests, history, transfers by phone) were verified GREEN with `mvn verify` on 2026-12-21 while still a single module.
 
 ---
 
@@ -27,7 +27,7 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
        |
        v
   +-------------------------------+
-  | api.controller               |  WalletController (/me), TransferController, TransactionController, PaymentRequestController
+  | api.controller               |  WalletController (/me), TransferController, PaymentRequestController
   | api.advice  api.dto          |  GlobalExceptionHandler (RestControllerAdvice) ; request and response records
   | api.filter  api.security     |  HttpDebugLoggingFilter ; CurrentUser, ProblemResponseWriter, Problem* security handlers
   +-------------------------------+
@@ -35,7 +35,7 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
        v
   +-------------------------------+
   | service                       |  WalletProvisioningService, WalletService, DepositService, TransferExecutor,
-  |                               |  TransferService, PaymentRequestService, TransactionHistoryService, OutboxService, SettlementService, TransactionQueryService,
+  |                               |  TransferService, PaymentRequestService, HistoryEventPublisher, OutboxService, SettlementService,
   |                               |  DomainMetrics, IdempotencyKeys (Flow, Outcome, ProvisioningOutcome)
   +-------------------------------+
        ^
@@ -63,8 +63,10 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
        ^
        |  implements ports  (repository ---> domain; domain never ---> repository)
   +-------------------------------+
-  | repository                    |  UserDirectoryStoreAdapter, WalletStoreAdapter, TransactionStoreAdapter, LedgerStoreAdapter, PaymentRequestStoreAdapter,
-  |                               |  OutboxStoreAdapter, WalletEntity, WalletJpaRepository
+  | repository                    |  Thin adapters: UserDirectoryStoreAdapter, WalletStoreAdapter, TransactionStoreAdapter, LedgerStoreAdapter,
+  |                               |  PaymentRequestStoreAdapter, OutboxStoreAdapter ---> Spring Data repositories (UserDirectoryRepository,
+  |                               |  TransactionRepository, LedgerEntryRepository, PaymentRequestRepository, OutboxEventRepository, WalletJpaRepository)
+  |                               |  and their rows (*Row) or WalletEntity; the only SQL is @Query with named parameters
   +-------------------------------+
        |
        v
@@ -131,8 +133,8 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
 | `PaymentRequestStatus` | domain | State machine `PENDING -> ACCEPTED / REJECTED`, terminal states final; an illegal move is `BusinessRuleException(INVALID_STATE_TRANSITION)` | `BusinessRuleException` |
 | `PaymentRequestRole` | domain | Enum `INCOMING`, `OUTGOING`, `ALL` (list filter) | none |
 | `TransactionDirection` | domain | Enum `INCOMING`, `OUTGOING`, `SYSTEM_CREDIT`; pure rule `of(callerIsSource, sourceIsFundingWallet)` | none |
-| `TransactionHistoryItem`, `PageResult<T>` | domain | History line with counterparty (null for `SYSTEM_CREDIT`) and a zero-based page with `totalPages()` | `Money`, `PhoneNumber` |
-| `TransactionHistoryFilter` | domain | Record of the optional history criteria `(from, to, type, status)`; `of(...)` rejects `from` after `to` with `InvalidRequestException.field("from", ...)` (equal bounds are allowed); `none()` | `InvalidRequestException`, `TransactionType`, `TransactionStatus` |
+| `PageResult<T>` | domain | Zero-based page with `totalPages()` (payment request listing) | none |
+| `HistoryProjectionEvent` | domain | Wallet-scoped history row announced to history-service: owner user and wallet, transaction fields, direction, status and the resolved counterparty (user id, phone, name); `toPayload()` builds the escaped JSON | none |
 
 ### 2.2 `com.platform.core.domain.exception`
 | Class | Layer | Single Responsibility | Key Dependencies |
@@ -167,12 +169,10 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
 | `TransferExecutor` | service | Package-private money movement shared by `TransferService` and `PaymentRequestService`; MUST run inside an open DB transaction: customer-wallet checks, idempotent `INSERT`, ordered wallet lock (one statement), `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, balances, zero-sum ledger pair, outbox `TRANSFER_CREATED`; `replay(existing, hash)` returns the stored result or `409` | `WalletStore`, `TransactionStore`, `LedgerStore`, `OutboxStore`, `LogContext` |
 | `PaymentRequestService` | service | `create` (key, amount, phone and note validation; requester wallet must exist, else 404 `walletOfUser`; payer by `user_directory` phone 404; self 422; replay or 409 by SHA-256 hash), `list` (caller only, role and status filters, page 0.. and size 1..100), `accept` and `reject` (one transaction: `FOR UPDATE` on the request row, payer check 403, state machine; accept runs `TransferExecutor` payer to requester under the key `payment-request:<requestId>`, links `transaction_id`, `ACCEPTED`; replay by state) | `UserDirectoryStore`, `WalletStore`, `PaymentRequestStore`, `TransferExecutor`, `TransactionTemplate`, `DomainMetrics`, `LogContext` |
 | `PaymentRequestResult`, `PaymentRequestOperation`, `Paging` | service | Result record `(request, replayed)`, metric tag enum `CREATE`/`ACCEPT`/`REJECT`/`LIST`, and the shared `page >= 0`, `1 <= size <= 100` validation | `PaymentRequest` |
-| `TransactionHistoryService` | service | `list(callerUserId, from, to, type, status, page, size)`: validates paging, builds and validates the `TransactionHistoryFilter` (400 before any query), derives the caller's own wallet (404 if none) and reads `TransactionStore.findHistory`; the wallet never comes from input | `WalletStore`, `TransactionStore`, `Paging` |
 | `OutboxService` | service | Short transactions around outbox rows: `claimBatch`, `markPublished`, `recordFailure`, gauge refresh. Never performs Kafka I/O | `OutboxStore`, `OutboxSettings`, `TransactionTemplate`, `DomainMetrics` |
 | `SettlementService` | service | `settle(transactionId)`: accepted ---> `UPDATE ... WHERE status = 'PENDING'`; rejected transfer ---> one DB transaction with ordered wallet locks, `FAILED` original, `COMPLETED` `REVERSAL` and two compensating ledger entries, or `REVERSAL_BLOCKED` when the recipient cannot cover it; rejected deposit ---> `REVERSAL_BLOCKED`. Never refunds the Redis daily limit | `TransactionStore`, `WalletStore`, `LedgerStore`, `SettlementPolicy`, `TransactionTemplate`, `DomainMetrics` |
 | `AcceptAllSettlementPolicy` | service | Default `SettlementPolicy` bean that accepts every settlement (tests override it with `@Primary`) | `SettlementPolicy` |
 | `SettlementOutcome` | service | Enum `COMPLETED`, `ALREADY_SETTLED`, `REVERSED`, `REVERSAL_BLOCKED` (tag values) | none |
-| `TransactionQueryService` | service | Reads a transaction for a caller; visible only to the owners of its source or target wallet, otherwise the same 404 as a missing id | `TransactionStore`, `WalletStore` |
 | `ProvisioningOutcome` | service | Enum `PROVISIONED`, `ALREADY_PROVISIONED`, `FAILURE` (tag values) | none |
 | `IdempotencyKeys` | service | Validates the mandatory `Idempotency-Key` (present, at most 64 chars); shared by deposits and transfers | `InvalidRequestException` |
 | `DomainMetrics` | service | Records `payments.transactions.total{flow,currency,outcome}`, `payments.transactions.duration{flow,outcome}`, `payments.outbox.published.total{outcome}`, `payments.outbox.dead.total`, gauge `payments.outbox.pending`, `payments.settlement.total{outcome}`, `payments.settlement.duration{outcome}`, `payments.settlement.reversal.blocked`, `payments.wallet.provisioning.total{outcome}`, `payments.payment_requests.total{operation,outcome}` | `MeterRegistry` |
@@ -184,14 +184,19 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
 ### 2.5 `com.platform.core.repository`
 | Class | Layer | Single Responsibility | Key Dependencies |
 |---|---|---|---|
-| `UserDirectoryStoreAdapter` | repository | Implements `UserDirectoryStore` with plain JDBC on `wallet.user_directory`; `INSERT ... ON CONFLICT (user_id) DO UPDATE` (idempotent upsert) | `JdbcTemplate` |
+| `UserDirectoryRow`, `UserDirectoryRepository` | repository | Spring Data JDBC mapping of `wallet.user_directory` and its repository: native `INSERT ... ON CONFLICT (user_id) DO UPDATE` upsert (`@Modifying @Query`, named parameters) and derived `findById` / `findByPhoneNumber` | Spring Data JDBC |
+| `UserDirectoryStoreAdapter` | repository | Implements `UserDirectoryStore` as a thin adapter over `UserDirectoryRepository` (row to `UserDirectoryEntry`, `Instant` to UTC `OffsetDateTime`); no SQL | `UserDirectoryRepository` |
 | `WalletEntity` | repository | JPA mapping of `wallet.wallets` (`@Table(schema = "wallet")`) with `@Version` (nullable `user_id`); converts to domain `Wallet` | `Wallet`, `Money` |
-| `WalletJpaRepository` | repository | Spring Data repository: by user id, type projection, `PESSIMISTIC_WRITE` lookup | `WalletEntity` |
-| `WalletStoreAdapter` | repository | Implements `WalletStore`; native `INSERT ... ON CONFLICT (user_id) DO NOTHING`; ordered `FOR UPDATE` on several wallets; atomic `UPDATE ... RETURNING balance` on funding wallets | `WalletJpaRepository`, `JdbcTemplate` |
-| `TransactionStoreAdapter` | repository | Implements `TransactionStore`; native `INSERT ... ON CONFLICT (initiator_wallet_id, idempotency_key) DO NOTHING`; guarded status `UPDATE`s; `findHistory`: `transactions` joined to the source wallet (funding or not) and, through the counterparty wallet, to `wallet.user_directory`, `WHERE source = ? OR target = ?`, `ORDER BY created_at DESC, transaction_id DESC LIMIT/OFFSET`, plus a `COUNT(*)` | `JdbcTemplate` |
-| `LedgerStoreAdapter` | repository | Implements `LedgerStore`; inserts into `ledger_entries` | `JdbcTemplate` |
-| `PaymentRequestStoreAdapter` | repository | Implements `PaymentRequestStore` with JDBC: `INSERT ... ON CONFLICT (requester_id, idempotency_key) DO NOTHING`, `SELECT ... FOR UPDATE`, guarded status `UPDATE`s, dynamic `WHERE` for role and status with `COUNT(*)` and `ORDER BY created_at DESC, request_id DESC LIMIT/OFFSET` | `JdbcTemplate` |
-| `OutboxStoreAdapter` | repository | Implements `OutboxStore`; one-statement claim (`WITH ... FOR UPDATE SKIP LOCKED` then `UPDATE ... RETURNING`), publish acknowledgement, failure and `DEAD` accounting, pending count; inserts `payload` as `jsonb` | `JdbcTemplate` |
+| `WalletJpaRepository` | repository | Spring Data JPA repository: by user id, type and balance projections, `PESSIMISTIC_WRITE` lookups (single and ordered multi-wallet), native `INSERT ... ON CONFLICT (user_id) DO NOTHING` and the atomic funding-wallet debit (`@Modifying @Query`, named parameters) | `WalletEntity` |
+| `WalletStoreAdapter` | repository | Implements `WalletStore` as a thin adapter over `WalletJpaRepository`; `debitFundingWallet` runs the guarded `UPDATE` (the row lock) and reads the post-debit balance in the same transaction; no SQL | `WalletJpaRepository` |
+| `TransactionRow`, `TransactionRepository` | repository | Spring Data JDBC mapping of `wallet.transactions` and its repository: native `INSERT ... ON CONFLICT (initiator_wallet_id, idempotency_key) DO NOTHING`, derived lookups, guarded `markCompletedIfPending` / `markFailedIfPending` updates | Spring Data JDBC |
+| `TransactionStoreAdapter` | repository | Implements `TransactionStore` as a thin adapter over `TransactionRepository` (row to `Transaction`, trims `CHAR` columns); no SQL. The history query left this class in Slice C | `TransactionRepository` |
+| `LedgerEntryRow`, `LedgerEntryRepository` | repository | Spring Data JDBC mapping of the append-only `wallet.ledger_entries`; the repository exposes insert only (no update, no delete) | Spring Data JDBC |
+| `LedgerStoreAdapter` | repository | Implements `LedgerStore` as a thin adapter over `LedgerEntryRepository` | `LedgerEntryRepository` |
+| `PaymentRequestRow`, `PaymentRequestRepository` | repository | Spring Data JDBC mapping of `wallet.payment_requests` and its repository: idempotent insert (`ON CONFLICT ... DO NOTHING`), `SELECT ... FOR UPDATE`, guarded accept and reject updates, and one paged query plus `COUNT(*)` where the `includeIncoming` / `includeOutgoing` flags select the user's side and a nullable `status` is optional | Spring Data JDBC |
+| `PaymentRequestStoreAdapter` | repository | Implements `PaymentRequestStore` as a thin adapter over `PaymentRequestRepository` (maps `PaymentRequestRole` to the two flags); no SQL | `PaymentRequestRepository` |
+| `OutboxEventRow`, `OutboxProgressRow`, `OutboxEventRepository` | repository | Spring Data JDBC mapping of `wallet.outbox_events` and its repository: `jsonb` insert (`CAST(:payload AS jsonb)`), the one-statement claim (`WITH ... FOR UPDATE SKIP LOCKED` then `UPDATE ... RETURNING`), publish, `lockProgress` (`FOR UPDATE`), `markDead`, `scheduleRetry`, pending count | Spring Data JDBC |
+| `OutboxStoreAdapter` | repository | Implements `OutboxStore` as a thin adapter over `OutboxEventRepository`; owns the retry decision (`OutboxRetryPolicy`: exhausted ---> `DEAD`, else backoff); no SQL | `OutboxEventRepository` |
 
 ### 2.6 `com.platform.core.api.*` (`controller`, `advice`, `dto`, `filter`, `security`)
 | Class | Layer | Single Responsibility | Key Dependencies |
@@ -205,10 +210,8 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
 | `TransferController` | api | `POST /api/v1/transfers` `{recipientPhoneNumber, amount, currency?}`; reads `Idempotency-Key` and the caller from the JWT, currency defaults to ILS, 201 or 200 on replay | `TransferService`, `Money`, `CurrentUser` |
 | `TransferRequest`, `TransferResponse` | api.dto | Request `(recipientPhoneNumber, amount, currency?)` and response records | `Transaction` |
 | `HttpDebugLoggingFilter` | api | Development aid, active only while `com.platform.core` is `DEBUG`: logs request method, URI, `Idempotency-Key`, body, then response status, duration and body (truncated at 2,000 chars, actuator and API-doc paths skipped) with `TID`/`SID` from the MDC; runs right after `CorrelationFilter`; bodies under `/api/v1/auth/` and `/api/v1/users/` stay redacted as `<redacted>` (those paths belong to identity-service now) and `phone=` in query strings is `<masked>` | `OncePerRequestFilter` |
-| `TransactionController` | api | `GET /api/v1/transactions` (history of the caller's wallet; query `page` default 0, `size` default 20, optional `from`, `to` (ISO-8601 `Instant`), `type`, `status`) and `GET /api/v1/transactions/{transactionId}` | `TransactionHistoryService`, `TransactionQueryService`, `CurrentUser` |
 | `PaymentRequestController` | api | `POST /api/v1/payment-requests` (201, 200 replay), `GET` (page, size, `role`, `status`), `POST /{id}/accept` (needs `Idempotency-Key`), `POST /{id}/reject`; the caller is always the JWT user | `PaymentRequestService`, `Money`, `CurrentUser` |
-| `CreatePaymentRequestRequest`, `PaymentRequestResponse`, `PageResponse<T>`, `TransactionHistoryItemResponse` | api.dto | Create body `(payerPhoneNumber, amount, currency?, note?)`, request view with `transactionId`, generic page `(items, page, size, totalElements, totalPages)`, history line with a nullable `counterparty (phoneNumber, fullName)` | domain records |
-| `TransactionResponse` | api | Transaction view: type, status, wallets, amount, `failureReason`, `reversesTransactionId` | `Transaction` |
+| `CreatePaymentRequestRequest`, `PaymentRequestResponse`, `PageResponse<T>` | api.dto | Create body `(payerPhoneNumber, amount, currency?, note?)`, request view with `transactionId`, generic page `(items, page, size, totalElements, totalPages)`, history line with a nullable `counterparty (phoneNumber, fullName)` | domain records |
 | `GlobalExceptionHandler` | api | Maps `PlatformException` families and framework errors to RFC-7807 `ProblemDetail` with `errorCode` and `tid`. Every 4xx is logged once at `WARN "API error [CODE]: detail"` with the `TID` in the MDC. Every 400 (domain, bean validation, malformed JSON, wrong type, missing header or parameter, raw `IllegalArgumentException`) returns a specific `detail` plus an `errors` map; a 404 names the missing resource and id (`ResourceNotFoundException.wallet(id)`, `.transaction(id)`), never raw exception text, class names, SQL or request values Also maps `NoResourceFoundException` to 404 and uses `PlatformException.logDetail()` for the WARN line (masked phone) | `ErrorCode`, `InvalidRequestException`, `LogContext` |
 | `WalletResponse` | api.dto | Wallet view `(walletId, currency, balance)` | `Wallet` |
 
@@ -294,9 +297,7 @@ Status: Microservices Split Slice B (wallet side of the saga) implemented and ve
 | `RejectingSettlementPolicy`, `SettlementTestConfig` | `@Primary` test policy that rejects chosen transactions or recipient wallets |
 | `PaymentRequestServiceTest` | Fast, mocked ports (22 cases): create, payer 404 naming the phone, self request 422, replay 200, payload mismatch 409, concurrent duplicate insert, validation; accept moves money atomically (zero-sum ledger, outbox, linked transaction), request row locked before wallets, only the payer (403), replay without a second transfer, rejected gives 422 `INVALID_STATE_TRANSITION`, insufficient funds leaves it `PENDING`, key required; reject (payer only, idempotent, accepted gives 422); list scoping, filters, bad paging |
 | `PaymentRequestStatusTest`, `TransactionDirectionTest` | State machine and the `INVALID_STATE_TRANSITION` error; direction rule and `PageResult.totalPages` |
-| `TransactionHistoryFilterTest` | Every criterion optional, valid range kept, single bound, equal bounds accepted, `from` after `to` names the `from` field |
-| `TransactionHistoryServiceTest` | History of the caller's own wallet only, no wallet 404, paging bounds checked before any query, date range, type and status passed to the store as one `TransactionHistoryFilter` (each alone, all together, equal bounds), `from` after `to` is a 400 and nothing is queried |
-| `PaymentRequestApiIntegrationTest`, `TransactionHistoryApiIntegrationTest` | Run and GREEN in `mvn verify` (Docker): HTTP and PostgreSQL behavior of the lifecycle, 8 concurrent accepts produce one transfer, insufficient funds keeps `PENDING`, role and status filters, history direction, counterparty, `SYSTEM_CREDIT`, paging |
+| `PaymentRequestApiIntegrationTest`, `TransactionHistoryApiIntegrationTest` (moved to history-service) | Run and GREEN in `mvn verify` (Docker): HTTP and PostgreSQL behavior of the lifecycle, 8 concurrent accepts produce one transfer, insufficient funds keeps `PENDING`, role and status filters, history direction, counterparty, `SYSTEM_CREDIT`, paging |
 
 ---
 
@@ -402,14 +403,8 @@ POST /api/v1/transfers {recipientPhoneNumber, amount, currency?}   Header: Idemp
   4. OutboxService.refreshPendingGauge ---> payments.outbox.pending
 ```
 
-### 3.6 Get Transaction
-```text
-GET /api/v1/transactions/{transactionId}   Bearer token required
-  ---> TransactionController.get ---> TransactionQueryService.get(callerUserId, id) ---> TransactionStore.findById ---> SELECT transactions
-       party check: WalletStore.findById(source / target).userId == caller, otherwise the same 404 as a missing transaction
-  <--- 200 {transactionId, type, status, sourceWalletId, targetWalletId, amount, currency, failureReason, reversesTransactionId, createdAt}
-       404 RESOURCE_NOT_FOUND | 400 INVALID_REQUEST (malformed id)
-```
+### 3.6 Get Transaction and 3.10 Transaction History (moved to history-service)
+Both reads left `core-service` in Slice C. They are served by `history-service` (section 8) from the CQRS read model `history.transaction_history_view`, with no join, no lock and no call to this service. What stays here is the write side: every state change appends wallet-scoped `TRANSACTION_HISTORY_UPSERT` outbox events (section 3.11).
 
 ### 3.7 Settlement Consumer (asynchronous, idempotent)
 ```text
@@ -475,20 +470,17 @@ POST /api/v1/payment-requests/{requestId}/reject
        REJECTED ---> 200 replay | ACCEPTED ---> 422 INVALID_STATE_TRANSITION | PENDING ---> markRejected (guarded UPDATE) ---> 200 REJECTED
 ```
 
-### 3.10 Transaction History
+### 3.11 History Events (write side of the CQRS projection)
 ```text
-GET /api/v1/transactions?page=0&size=20&from=&to=&type=&status=   Bearer token required (from, to, type and status are optional)
-  ---> TransactionController.list ---> TransactionHistoryService.list(callerUserId, from, to, type, status, page, size)
-       Paging.require (400) ---> TransactionHistoryFilter.of (from after to: 400, equal bounds allowed) ---> WalletStore.findByUserId(caller) (404)   the wallet is never taken from input
-       TransactionStore.findHistory(walletId, page, size) ---> TransactionStoreAdapter
-            FROM transactions t JOIN wallets sw ON sw.wallet_id = t.source_wallet_id
-            LEFT JOIN wallets cw ON cw.wallet_id = (the other side of the transaction) LEFT JOIN users cu ON cu.user_id = cw.user_id
-            WHERE (t.source_wallet_id = :w OR t.target_wallet_id = :w) [AND t.created_at >= :from] [AND t.created_at <= :to] [AND t.transaction_type = :type] [AND t.status = :status]
-            ORDER BY t.created_at DESC, t.transaction_id DESC LIMIT/OFFSET   (the same WHERE feeds the COUNT(*), so totals describe the filtered result)
-            (indexes idx_transactions_source_created and idx_transactions_target_created, combined by a BitmapOr)
-            direction = TransactionDirection.of(source == caller wallet, source wallet is SYSTEM_FUNDING)
-  <--- 200 {items: [{transactionId, occurredAt, amount, currency, transactionType, direction, status,
-                     counterparty: {phoneNumber, fullName} | null (SYSTEM_CREDIT)}], page, size, totalElements, totalPages}
+DepositService.doDeposit | TransferExecutor.execute | SettlementService.complete / reverse      (always inside the state-changing ACID transaction)
+  ---> HistoryEventPublisher.publish(transaction)
+       for each CUSTOMER wallet of the transaction (a SYSTEM_FUNDING side has no history):
+         WalletStore.findById ---> owner userId;  UserDirectoryStore.findById ---> counterparty phone and name (null when absent)
+         OutboxStore.append(OutboxEvent{aggregateId = OWNER wallet id, type TRANSACTION_HISTORY_UPSERT, payload = HistoryProjectionEvent.toPayload()})
+  deposit:   1 event  (SYSTEM_CREDIT, PENDING)              transfer created: 2 events (OUTGOING + INCOMING, PENDING)
+  settled:   2 events (COMPLETED)                           rejected: original 2 events (FAILED + failureReason) + reversal 2 events (COMPLETED, reversesTransactionId)
+OutboxSweeper (aggregate id = Kafka key ---> one partition per owner wallet ---> strict per-wallet order)
+  ---> topic transactions.lifecycle.events (OutboxSweeper.topicFor), headers event-id and event-type
 ```
 
 ### 3.8 Security Filter Chain (every HTTP request)
@@ -506,12 +498,12 @@ CorrelationFilter (TID, SID)  --->  HttpDebugLoggingFilter (DEBUG only; auth and
 
 | Flyway file | Table | Mapped by | Notes |
 |---|---|---|---|
-| `V1__user_directory.sql` | `wallet.user_directory` | `UserDirectoryStoreAdapter` (JDBC upsert) | Local read projection of identity users: `PK user_id`, `UNIQUE (phone_number)`, `CHECK` strict E.164 and non-blank name, `time_zone`, `synced_at`; no credentials; no dependency on the `identity` schema |
-| `V2__wallets.sql` | `wallets` | `WalletEntity` (JPA, `ddl-auto=validate`) | `CHECK (wallet_type = 'SYSTEM_FUNDING' OR balance >= 0)`, nullable `user_id` with `FOREIGN KEY` to `user_directory`, `UNIQUE (user_id)`, `ck_wallets_owner` (funding wallets have no user, customer wallets always do), `time_zone VARCHAR(64) NOT NULL DEFAULT 'Asia/Jerusalem'` (immutable, `updatable = false`), seeds 16 funding wallets |
-| `V3__transactions.sql` | `transactions` | `TransactionStoreAdapter` (JDBC) | `UNIQUE (initiator_wallet_id, idempotency_key)`, status state machine check, partial index on `PENDING`; `uq_transactions_reverses` (partial unique on `reverses_transaction_id`: a transaction is reversed at most once) |
-| `V4__ledger_entries.sql` | `ledger_entries` | `LedgerStoreAdapter` (JDBC) | Signed amounts, `UNIQUE (transaction_id, entry_type)`, immutability trigger, deferred zero-sum trigger |
-| `V5__outbox_events.sql` | `outbox_events` | `OutboxStoreAdapter` (JDBC) | `locked_until`, `retry_count`, `tid` (request correlation id), partial claim index; `transaction_id` is nullable (`WALLET_PROVISIONED` has no ledger transaction) |
-| `V6__payment_requests.sql` | `payment_requests` | `PaymentRequestStoreAdapter` (JDBC) | Foreign keys to `user_directory` (requester, payer, `CHECK` different) and `transactions`; `CHECK` status set, `amount > 0`, `ILS`, `(status = 'ACCEPTED') = (transaction_id IS NOT NULL)`, `(status = 'PENDING') = (resolved_at IS NULL)`; `UNIQUE (requester_id, idempotency_key)`; indexes `(payer_id, status, created_at DESC)` and `(requester_id, created_at DESC)` |
+| `V1__user_directory.sql` | `wallet.user_directory` | `UserDirectoryRepository` (Spring Data JDBC upsert) | Local read projection of identity users: `PK user_id`, `UNIQUE (phone_number)`, `CHECK` strict E.164 and non-blank name, `time_zone`, `synced_at`; no credentials; no dependency on the `identity` schema |
+| `V2__wallets.sql` | `wallets` | `WalletEntity` + `WalletJpaRepository` (Spring Data JPA, `ddl-auto=validate`) | `CHECK (wallet_type = 'SYSTEM_FUNDING' OR balance >= 0)`, nullable `user_id` with `FOREIGN KEY` to `user_directory`, `UNIQUE (user_id)`, `ck_wallets_owner` (funding wallets have no user, customer wallets always do), `time_zone VARCHAR(64) NOT NULL DEFAULT 'Asia/Jerusalem'` (immutable, `updatable = false`), seeds 16 funding wallets |
+| `V3__transactions.sql` | `transactions` | `TransactionRepository` (Spring Data JDBC) | `UNIQUE (initiator_wallet_id, idempotency_key)`, status state machine check, partial index on `PENDING`; `uq_transactions_reverses` (partial unique on `reverses_transaction_id`: a transaction is reversed at most once) |
+| `V4__ledger_entries.sql` | `ledger_entries` | `LedgerEntryRepository` (Spring Data JDBC) | Signed amounts, `UNIQUE (transaction_id, entry_type)`, immutability trigger, deferred zero-sum trigger |
+| `V5__outbox_events.sql` | `outbox_events` | `OutboxEventRepository` (Spring Data JDBC) | `locked_until`, `retry_count`, `tid` (request correlation id), partial claim index; `transaction_id` is nullable (`WALLET_PROVISIONED` has no ledger transaction) |
+| `V6__payment_requests.sql` | `payment_requests` | `PaymentRequestRepository` (Spring Data JDBC) | Foreign keys to `user_directory` (requester, payer, `CHECK` different) and `transactions`; `CHECK` status set, `amount > 0`, `ILS`, `(status = 'ACCEPTED') = (transaction_id IS NOT NULL)`, `(status = 'PENDING') = (resolved_at IS NULL)`; `UNIQUE (requester_id, idempotency_key)`; indexes `(payer_id, status, created_at DESC)` and `(requester_id, created_at DESC)` |
 
 All tables live in the `wallet` schema (Flyway `schemas=wallet`, `default-schema=wallet`, `table=flyway_schema_history`, `create-schemas=true`); runtime SQL is always qualified `wallet.<table>` and the ledger trigger function qualifies `wallet.ledger_entries`, so nothing depends on `search_path`. A development database created by the older single-schema migrations must be recreated (`docker compose down -v`).
 
@@ -534,6 +526,7 @@ All tables live in the `wallet` schema (Flyway `schemas=wallet`, `default-schema
 - Payment request expiry or per-payer request limits (a payer can be spammed); cursor (keyset) pagination for history and requests (offset paging today); `GET /payment-requests/{id}`.
 - A catch-all `405` mapping (a wrong method on a mapped path is still reported as `500`).
 - Multi-currency, withdrawals (out of scope in `DESIGN.md`).
+- An API gateway: clients call three ports today. TBD: one entry point routing `/api/v1/auth/**` and `/api/v1/users/**` to `identity-service`, `/api/v1/wallets/**`, `/api/v1/transfers/**` and `/api/v1/payment-requests/**` to `core-service` (the wallet service), `/api/v1/transactions/**` to `history-service`, with TLS termination, central JWT validation, distributed rate limiting and aggregated Swagger (see README section 9).
 - Integration tests (PostgreSQL and Kafka) for the saga end to end across both services and `mvn verify` after Slice B (the updated integration tests compile but were not run).
 - A compensation path for a user stuck in `PROVISIONING` (for example the wallet event lands in a dead-letter topic); a reconciliation job; RS256/JWKS instead of the shared HS256 secret; the denormalized `transaction_history_view` read model (CQRS).
 
@@ -553,7 +546,7 @@ Status: implemented and verified with the fast unit tests only (`mvn test -pl lo
  messaging: IdentityOutboxSweeper (@Scheduled) ---> [Kafka identity.users.events], key = userId, headers event-id / event-type / TID / SID
             WalletLifecycleConsumer (@KafkaListener, manual ack) <--- [Kafka wallet.lifecycle.events]  WalletProvisionedEvent {userId, walletId}
                  ---> UserProvisioningService.markWalletProvisioned ; unreadable payload ---> no ack ---> 3 retries ---> wallet.lifecycle.events.dlt
- repository: UserStoreAdapter, OutboxStoreAdapter (JdbcTemplate, SQL qualified with the identity schema)
+ repository: UserStoreAdapter, OutboxStoreAdapter (thin adapters) ---> UserRepository, OutboxEventRepository (Spring Data JDBC, `@Query` with named parameters, SQL qualified with the identity schema; rows UserRow, OutboxEventRow, OutboxProgressRow)
  [PostgreSQL]  schema identity:  users (V1), outbox_events (V2)      Flyway: schemas=identity, default-schema=identity, create-schemas=true
 
  Saga:  register ---> users(PROVISIONING) + outbox(USER_REGISTERED) ---> sweeper ---> identity.users.events ---> (core-service creates the wallet, section 3.1)
@@ -571,3 +564,47 @@ Status: implemented and verified with the fast unit tests only (`mvn test -pl lo
 | `service.DomainMetrics` | `identity.auth.total{operation,outcome}`, `identity.users.activated.total{outcome}`, `identity.outbox.published.total{outcome}`, `identity.outbox.dead.total`, gauge `identity.outbox.pending` |
 | `api.*`, `security.*`, `config.*` | Copied from `core-service` (no shared library): RFC-7807 handler, debug filter, JWT HS256 (`JWT_SECRET`, `JWT_ISSUER=bit-p2p-app`), security chain, Kafka config with DLT |
 | Tests | `UserStatusTest`, `UserTest`, `RegistrationServiceTest`, `AuthServiceTest`, `UserProvisioningServiceTest`, `UserServiceTest`, `WalletLifecycleConsumerTest`, `IdentityOutboxSweeperTest`, `AuthControllerTest`, `UserControllerTest` (`@WebMvcTest`), `IdentityServiceDefaultsTest` (port, schema, topics, migrations), `ArchitectureTest`, plus the copied handler, filter, JWT, BCrypt, phone and password tests |
+
+---
+
+## 8. Module `history-service` (Microservices Split, Slice C: CQRS read side)
+
+Status: implemented and verified GREEN with `mvn verify` (2026-12-22, Testcontainers PostgreSQL and Kafka, JaCoCo gates met): 129 tests in `history-service` (including `HistoryProjectionIntegrationTest`), 364 in `core-service`, 156 in `identity-service`, 6 in `logs-observability`.
+
+`history-service` (port 8082, schema `history`) owns the denormalized read table `history.transaction_history_view` and nothing else. It has no foreign key, no join and no synchronous call to another service: the owner user and the counterparty (user id, phone, name) are copied into every row by the projector. It validates the shared HS256 JWT like `core-service` and never issues one. Base package `com.platform.history`; the layer rules are the same as in the other services (enforced by its `ArchitectureTest`, which also forbids raw `JdbcTemplate`).
+
+```text
+core-service (schema wallet)                                              history-service (schema history)
+  DepositService / TransferExecutor / SettlementService
+    ---> HistoryEventPublisher ---> wallet.outbox_events  (same ACID transaction as the state change)
+  OutboxSweeper ---> Kafka transactions.lifecycle.events  (key = owner wallet_id, 6 partitions)
+                                    |  manual ack, DefaultErrorHandler: 3 retries ---> transactions.lifecycle.events.dlt
+                                    v
+                            HistoryProjectorConsumer ---> HistoryProjectionService ---> HistoryStore.upsert
+                                                                   ---> HistoryViewRepository.upsertRow
+                                                    INSERT ... ON CONFLICT (owner_wallet_id, transaction_id) DO UPDATE ...
+                                                    WHERE transaction_history_view.status = 'PENDING'      <- the state guard
+  GET /api/v1/transactions[/{id}] ---> TransactionController ---> HistoryQueryService ---> HistoryStore ---> HistoryViewRepository
+                                                    SELECT ... FROM history.transaction_history_view WHERE owner_user_id = :caller ...
+```
+
+| Class | Package | Responsibility |
+|---|---|---|
+| `HistoryEntry` | domain | One read-model row: a transaction as seen from one owner wallet, counterparty denormalized in |
+| `TransactionHistoryFilter`, `PageResult<T>`, `TransactionType`, `TransactionStatus`, `TransactionDirection` | domain | Optional criteria (`from` after `to` is a 400), zero-based page, closed enums |
+| `HistoryStore` | domain port | `upsert` (true when the state guard let the event through), `findPage`, `findByOwnerAndTransaction` |
+| `HistoryProjectionService` | service | Applies one event through the port, records `history.projection.total{outcome=APPLIED\|IGNORED}` |
+| `HistoryQueryService` | service | `list` (paging validated before any query, filter built, scoped to the JWT user) and `get` (foreign and unknown ids share one 404) |
+| `HistoryMetrics`, `ProjectionOutcome` | service | Bounded metric tags: `history.projection.total{outcome}`, `history.query.duration{endpoint=LIST\|GET}` |
+| `HistoryViewRow`, `HistoryViewRepository` | repository | Spring Data JDBC mapping and the only SQL: one native upsert (`ON CONFLICT`), a filtered page query with `LIMIT/OFFSET`, a count, a derived lookup |
+| `HistoryStoreAdapter` | repository | Implements `HistoryStore`; maps `HistoryEntry` to rows and `Instant` to UTC `OffsetDateTime`; no SQL |
+| `HistoryProjectorConsumer` | messaging | `@KafkaListener` on `transactions.lifecycle.events`; parses the payload (never logged), upserts, acknowledges only after the upsert; an unreadable payload is dead-lettered at once, a database error after 3 retries |
+| `KafkaConfig` | config | Declares the topic and its `.dlt`; `DefaultErrorHandler` with `DeadLetterPublishingRecoverer` |
+| `TransactionController`, `TransactionHistoryItemResponse`, `PageResponse<T>` | api | The moved endpoints (`@SecurityRequirement(name = "bearerAuth")`); `counterparty` is null for `SYSTEM_CREDIT` |
+| `SecurityConfig`, `JwtKeys`, `JwtProperties`, `OpenApiConfig`, `MetricsConfig`, `GlobalExceptionHandler`, `HttpDebugLoggingFilter`, `Problem*`, `CurrentUser` | config, security, api | Same resource-server, RFC-7807 and verbose-dev wiring as the other services |
+
+Tests (fast): `HistoryProjectorConsumerTest` (parsing, ack after upsert, redelivery, unreadable payload, database failure), `HistoryProjectionServiceTest` (upsert, state guard, idempotency, two wallets of one transfer), `HistoryQueryServiceTest` (scoping, filters, paging, 400 and 404), `HistoryStoreAdapterTest` (mapping, filter translation, the upsert guard in the `@Query`), `TransactionControllerTest` (HTTP contract with the real security chain), `HistoryServiceDefaultsTest` (port, schema, topic, JWT, the migration has no foreign key), `ArchitectureTest`. In `core-service`: `HistoryEventPublisherTest`, `HistoryProjectionEventTest`, `SettlementServiceTest` and the routing case of `OutboxSweeperRoutingTest`.
+
+Database: Flyway `V1__history_view.sql` creates `history.transaction_history_view` with primary key `(owner_wallet_id, transaction_id)` and the indexes `(owner_user_id, occurred_at DESC, transaction_id DESC)` and `(owner_user_id, transaction_type, status, occurred_at DESC)`.
+
+Consistency: the read model is eventually consistent (a new transaction appears once the projector applied its event, usually well under a second); a replayed or out-of-order event can never move a terminal row (`COMPLETED`, `FAILED`) back.

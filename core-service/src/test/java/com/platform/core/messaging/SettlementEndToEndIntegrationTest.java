@@ -48,10 +48,17 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
         OutboxFixture.neutralizeExistingPendingEvents(jdbc);
     }
 
+    /** The transaction row as JSON (the transaction read API now lives in history-service). */
     private JsonNode transaction(String id) {
-        ResponseEntity<JsonNode> response = getTransaction(id);
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return response.getBody();
+        java.util.Map<String, Object> row = jdbc.queryForMap(
+                "SELECT transaction_type, status, failure_reason, reverses_transaction_id FROM wallet.transactions "
+                        + "WHERE transaction_id = ?::uuid", id);
+        com.fasterxml.jackson.databind.node.ObjectNode node = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        node.put("type", String.valueOf(row.get("transaction_type")));
+        node.put("status", String.valueOf(row.get("status")));
+        node.put("failureReason", row.get("failure_reason") == null ? "" : row.get("failure_reason").toString());
+        node.put("reversesTransactionId", row.get("reverses_transaction_id") == null ? "" : row.get("reverses_transaction_id").toString());
+        return node;
     }
 
     private void awaitApiStatus(String id, String expected) {
@@ -71,7 +78,7 @@ class SettlementEndToEndIntegrationTest extends AbstractTransferIntegrationTest 
 
         assertThat(balanceOf(source)).isEqualByComparingTo("70");
         assertThat(balanceOf(target)).isEqualByComparingTo("30");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE transaction_id = ?::uuid AND status = 'PUBLISHED'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM wallet.outbox_events WHERE event_type <> 'TRANSACTION_HISTORY_UPSERT' AND transaction_id = ?::uuid AND status = 'PUBLISHED'",
                 Integer.class, transferTx)).isEqualTo(1);
     }
 

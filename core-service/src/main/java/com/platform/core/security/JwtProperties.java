@@ -15,14 +15,17 @@ public record JwtProperties(String secret, Duration ttl, String issuer) {
     public static final int MIN_SECRET_BYTES = 32;
 
     public JwtProperties {
-        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+        boolean isSecretTooShort = secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES;
+        if (isSecretTooShort) {
             throw new IllegalArgumentException("app.security.jwt.secret must be at least " + MIN_SECRET_BYTES
                     + " bytes (256 bits)");
         }
-        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+        boolean isTtlNotPositive = ttl == null || ttl.isZero() || ttl.isNegative();
+        if (isTtlNotPositive) {
             throw new IllegalArgumentException("app.security.jwt.ttl must be positive");
         }
-        if (issuer == null || issuer.isBlank()) {
+        boolean isIssuerBlank = issuer == null || issuer.isBlank();
+        if (isIssuerBlank) {
             throw new IllegalArgumentException("app.security.jwt.issuer must not be blank");
         }
     }

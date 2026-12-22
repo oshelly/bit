@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
 class SecurityIntegrationTest extends AbstractApiIntegrationTest {
 
-    private static final String PROTECTED = "/api/v1/transactions/";
+    private static final String PROTECTED = "/api/v1/wallets/";
 
     @Autowired
     private JwtProperties jwtProperties;

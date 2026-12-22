@@ -50,6 +50,7 @@ class WalletProvisioningServiceTest {
     private final TransactionStore transactions = mock(TransactionStore.class);
     private final LedgerStore ledger = mock(LedgerStore.class);
     private final OutboxStore outbox = mock(OutboxStore.class);
+    private final HistoryEventPublisher history = mock(HistoryEventPublisher.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final AtomicReference<Wallet> stored = new AtomicReference<>();
     private final UserRegisteredEvent event = UserRegisteredEvent.of(UUID.randomUUID(), "+972501234567", "Dana Levi",
@@ -71,7 +72,7 @@ class WalletProvisioningServiceTest {
     private WalletProvisioningService service(Money initialBalance) {
         DomainMetrics metrics = new DomainMetrics(registry);
         DepositService deposits = new DepositService(wallets, transactions, ledger, outbox,
-                NoopTransactions.template(), metrics);
+                NoopTransactions.template(), metrics, history);
         return new WalletProvisioningService(directory, wallets, deposits, outbox,
                 new WalletProvisioningSettings(initialBalance), NoopTransactions.template(), metrics,
                 Clock.fixed(NOW, ZoneOffset.UTC));
@@ -116,6 +117,16 @@ class WalletProvisioningServiceTest {
         verify(ledger, times(2)).append(any(), entries.capture(), any());
         assertThat(entries.getAllValues().stream().map(entry -> entry.amount().amount())
                 .reduce(BigDecimal.ZERO, BigDecimal::add)).isZero();
+    }
+
+    @Test
+    void announcesTheRegistrationDepositToTheHistoryReadModel() {
+        service(INITIAL).provision(event);
+
+        ArgumentCaptor<Transaction> announced = ArgumentCaptor.forClass(Transaction.class);
+        verify(history).publish(announced.capture());
+        assertThat(announced.getValue().type()).isEqualTo(com.platform.core.domain.TransactionType.DEPOSIT);
+        assertThat(announced.getValue().targetWalletId()).isEqualTo(stored.get().walletId());
     }
 
     @Test

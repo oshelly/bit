@@ -46,8 +46,8 @@ public class OpenApiConfig {
                         .title("Bit Payments Platform API")
                         .version("0.1.0")
                         .description("""
-                                Single-currency (`ILS`) wallet service: peer-to-peer transfers by phone number, payment requests and a \
-                                paginated transaction history. Wallets are provisioned (and funded) asynchronously after a user registers \
+                                Single-currency (`ILS`) wallet service: peer-to-peer transfers by phone number, payment requests. The paginated \
+                                transaction history is served by history-service (port 8082). Wallets are provisioned (and funded) asynchronously after a user registers \
                                 on identity-service.
 
                                 **Try it out in 3 steps**
@@ -74,7 +74,6 @@ public class OpenApiConfig {
                 .tags(List.of(
                         new Tag().name("Wallet").description("The caller's own wallet and balance."),
                         new Tag().name("Transfers").description("Send money to another user by phone number."),
-                        new Tag().name("Transactions").description("Paginated history of the caller's wallet and lookup of one transaction."),
                         new Tag().name("Payment Requests").description("Ask another user for money; only the payer can accept (money moves atomically) or reject.")))
                 .components(new Components().addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
@@ -120,13 +119,15 @@ public class OpenApiConfig {
             if (operation.getResponses() == null) {
                 operation.setResponses(new io.swagger.v3.oas.models.responses.ApiResponses());
             }
-            if (!publicEndpoint && !operation.getResponses().containsKey("401")) {
+            boolean needsUnauthorizedResponse = !publicEndpoint && !operation.getResponses().containsKey("401");
+            if (needsUnauthorizedResponse) {
                 operation.getResponses().addApiResponse("401", new ApiResponse()
                         .description("Missing, malformed, expired or forged bearer token. `errorCode` is `AUTHENTICATION_FAILED`."));
             }
             operation.getResponses().forEach((code, response) -> {
                 // springdoc copies the success body schema onto responses without content; errors are always ProblemDetail.
-                if (code.startsWith("4") || code.startsWith("5")) {
+                boolean isErrorStatus = code.startsWith("4") || code.startsWith("5");
+                if (isErrorStatus) {
                     response.setContent(problemContent());
                 }
             });
